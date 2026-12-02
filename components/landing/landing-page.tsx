@@ -346,7 +346,7 @@ export default function LandingPage() {
               </Button>
             </div>
           </Reveal>
-          <Parallax speed={0.12} className="relative mx-auto max-w-5xl -mb-8">
+          <div className="relative mx-auto max-w-5xl -mb-8">
             <Reveal delay={120} distance={40}>
               <div className="relative rounded-2xl overflow-hidden border border-border/50 shadow-xl shadow-black/5">
                 <div className="relative aspect-[13/8] w-full">
@@ -363,7 +363,7 @@ export default function LandingPage() {
               </div>
               <div className="absolute -bottom-6 left-0 right-0 h-12 bg-background rounded-t-3xl" />
             </Reveal>
-          </Parallax>
+          </div>
         </div>
       </section>
 

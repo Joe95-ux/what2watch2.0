@@ -36,12 +36,16 @@ const faqData = [
 
 export function FAQAccordion() {
   return (
-    <Accordion type="single" collapsible className="w-full space-y-2">
+    <Accordion
+      type="single"
+      collapsible
+      className="w-full space-y-2 pb-1 [&_[data-slot=accordion-content][data-state=open]]:!h-auto [&_[data-slot=accordion-content][data-state=open]]:overflow-visible"
+    >
       {faqData.map((faq, index) => (
         <AccordionItem
           key={index}
           value={`item-${index}`}
-          className="rounded-lg border bg-card px-6"
+          className="overflow-visible rounded-lg border bg-card px-6 last:!border-b"
         >
           <AccordionTrigger className="text-left font-semibold hover:no-underline">
             {faq.question}
