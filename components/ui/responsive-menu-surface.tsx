@@ -12,7 +12,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useDeferredIsMobile, useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
 type TriggerElementProps = {
@@ -85,17 +85,18 @@ export function ResponsiveMenuSurface({
   bodyClassName,
   stopPropagation = true,
 }: ResponsiveMenuSurfaceProps) {
-  const isMobile = useIsMobile();
-  const wasMobileRef = React.useRef(isMobile);
+  const isMobileNow = useIsMobile();
+  const isMobile = useDeferredIsMobile();
+  const wasMobileRef = React.useRef(isMobileNow);
 
-  // Close + remount cleanly when crossing the mobile breakpoint so Radix/Vaul
-  // don't keep portal state across chassis switches (common resize crash).
+  // Close before the deferred chassis swap. The swap itself waits a frame so
+  // Radix/Vaul are not unmounted inside the resize event.
   React.useEffect(() => {
-    if (wasMobileRef.current !== isMobile) {
-      wasMobileRef.current = isMobile;
+    if (wasMobileRef.current !== isMobileNow) {
+      wasMobileRef.current = isMobileNow;
       if (open) onOpenChange(false);
     }
-  }, [isMobile, open, onOpenChange]);
+  }, [isMobileNow, open, onOpenChange]);
 
   const handleContentClick = (e: React.MouseEvent) => {
     if (stopPropagation) e.stopPropagation();

@@ -15,7 +15,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useDeferredIsMobile, useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
 export type ResponsiveDialogSurfaceProps = {
@@ -48,17 +48,18 @@ export function ResponsiveDialogSurface({
   bodyClassName,
   showCloseButton = true,
 }: ResponsiveDialogSurfaceProps) {
-  const isMobile = useIsMobile();
-  const wasMobileRef = React.useRef(isMobile);
+  const isMobileNow = useIsMobile();
+  const isMobile = useDeferredIsMobile();
+  const wasMobileRef = React.useRef(isMobileNow);
   const srTitle =
     accessibilityTitle ?? (typeof title === "string" ? title : "Dialog");
 
   React.useEffect(() => {
-    if (wasMobileRef.current !== isMobile) {
-      wasMobileRef.current = isMobile;
+    if (wasMobileRef.current !== isMobileNow) {
+      wasMobileRef.current = isMobileNow;
       if (open) onOpenChange(false);
     }
-  }, [isMobile, open, onOpenChange]);
+  }, [isMobileNow, open, onOpenChange]);
 
   const defaultHeader =
     title || description ? (
