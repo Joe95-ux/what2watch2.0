@@ -118,7 +118,7 @@ export function MovieChatSheet({
     setSessionId(nextSessionId);
     setMessages([]);
     setSuggestionsDismissed(false);
-    setMobileSuggestionsOpen(false);
+    setSuggestionsOpen(false);
     setInput("");
   }, [tmdbId, mediaType]);
 
@@ -641,7 +641,7 @@ export function MovieChatSheet({
   const handleLoadSession = async (fullSessionId: string, sessionIdPart: string) => {
     setSessionId(sessionIdPart);
     setSuggestionsDismissed(false);
-    setMobileSuggestionsOpen(false);
+    setSuggestionsOpen(false);
     setIsHistoryDialogOpen(false);
     
     // Reload chat history with the new session
@@ -703,7 +703,7 @@ export function MovieChatSheet({
     setMessages([]);
     setQuestionCount(0);
     setSuggestionsDismissed(false);
-    setMobileSuggestionsOpen(false);
+    setSuggestionsOpen(false);
     setInput("");
     toast.success("New chat started");
   };
