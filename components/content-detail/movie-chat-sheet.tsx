@@ -74,8 +74,8 @@ export function MovieChatSheet({
   const [maxQuestions, setMaxQuestions] = useState(DEFAULT_FREE_CHAT_LIMIT); // Updated from API
   const [sessionId, setSessionId] = useState("");
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
-  /** Mobile: starter suggestions collapsed by default so the input stays visible. */
-  const [mobileSuggestionsOpen, setMobileSuggestionsOpen] = useState(false);
+  /** Starter suggestions stay collapsed until opened, so the empty prompt does not shift. */
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [isHistoryDialogOpen, setIsHistoryDialogOpen] = useState(false);
   const [chatHeaderMode, setChatHeaderMode] = useState<"chat" | "upgrade">("chat");
   const [chatSessions, setChatSessions] = useState<Array<{
@@ -1026,10 +1026,10 @@ export function MovieChatSheet({
             {isLoadingHistory ? (
               <SheetLoadingDots className="min-h-[min(50vh,28rem)] sm:min-h-[22rem] py-6" />
             ) : messages.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full min-h-[400px] text-center">
-                <HelpCircle className="h-12 w-12 text-muted-foreground mb-4" />
-                <p className="text-muted-foreground mb-2">Ask me anything about {title}</p>
-                <p className="text-sm text-muted-foreground">
+              <div className="flex flex-col items-center text-center px-4 pt-8 pb-2">
+                <HelpCircle className="h-10 w-10 text-muted-foreground mb-3" />
+                <p className="text-muted-foreground">Ask me anything about {title}</p>
+                <p className="mt-1 max-w-sm text-sm text-muted-foreground">
                   I can tell you about the plot, cast, where to watch, and more!
                 </p>
               </div>
@@ -1194,56 +1194,37 @@ export function MovieChatSheet({
         <div className="flex-shrink-0 border-t bg-background">
           {/* Suggestions */}
           {messages.length === 0 && (
-            <div className="px-6 py-2 sm:py-3 border-b">
-              <div className="sm:hidden">
-                <button
-                  type="button"
-                  onClick={() => setMobileSuggestionsOpen((o) => !o)}
-                  className="flex w-full items-center justify-between gap-2 py-2 text-left text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-                  aria-expanded={mobileSuggestionsOpen}
-                >
-                  <span>Suggestions</span>
-                  <ChevronDown
-                    className={cn(
-                      "h-4 w-4 shrink-0 transition-transform text-muted-foreground",
-                      mobileSuggestionsOpen && "rotate-180"
-                    )}
-                  />
-                </button>
-                {mobileSuggestionsOpen && (
-                  <div className="flex flex-wrap gap-2 pb-2">
-                    {SUGGESTIONS.map((suggestion, index) => (
-                      <Button
-                        key={index}
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleSuggestionClick(suggestion)}
-                        className="text-xs h-8 rounded-full cursor-pointer"
-                        disabled={isLoading || (maxQuestions !== Infinity && questionCount >= maxQuestions)}
-                      >
-                        {suggestion}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className="hidden sm:block">
-                <p className="text-xs text-muted-foreground mb-2">Suggestions:</p>
-                <div className="flex flex-wrap gap-2">
+            <div className="border-b px-6 py-2">
+              <button
+                type="button"
+                onClick={() => setSuggestionsOpen((open) => !open)}
+                className="flex w-full cursor-pointer items-center justify-between gap-2 py-2 text-left text-xs text-muted-foreground hover:text-foreground"
+                aria-expanded={suggestionsOpen}
+              >
+                <span>Suggestions</span>
+                <ChevronDown
+                  className={cn(
+                    "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
+                    suggestionsOpen && "rotate-180"
+                  )}
+                />
+              </button>
+              {suggestionsOpen && (
+                <div className="flex flex-wrap gap-2 pb-2">
                   {SUGGESTIONS.map((suggestion, index) => (
                     <Button
                       key={index}
                       variant="outline"
                       size="sm"
                       onClick={() => handleSuggestionClick(suggestion)}
-                      className="text-xs h-8 rounded-full cursor-pointer"
+                      className="h-8 cursor-pointer rounded-full text-xs"
                       disabled={isLoading || (maxQuestions !== Infinity && questionCount >= maxQuestions)}
                     >
                       {suggestion}
                     </Button>
                   ))}
                 </div>
-              </div>
+              )}
             </div>
           )}
 
