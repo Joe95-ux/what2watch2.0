@@ -4,7 +4,7 @@ import { useState, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePlaylists } from "@/hooks/use-playlists";
 import { YouTubeVideo } from "@/hooks/use-youtube-channel";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ResponsiveMenuSurface, ResponsiveMenuPlaceholder } from "@/components/ui/responsive-menu-surface";
 import { Button } from "@/components/ui/button";
 import { Plus, ListCheck, ChevronRight, Loader2 } from "lucide-react";
@@ -135,7 +135,6 @@ export default function AddYouTubeVideoToPlaylistDropdown({
     </button>
   ) : (
     <div className="p-1">
-      <DropdownMenuSeparator />
       <DropdownMenuItem
         onClick={(e) => {
           e.preventDefault();

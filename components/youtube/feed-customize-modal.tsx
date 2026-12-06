@@ -101,13 +101,15 @@ export function FeedCustomizeModal({ open, onOpenChange }: FeedCustomizeModalPro
     refetchOnWindowFocus: false, // Don't refetch on window focus
   });
 
-  // Initialize selected channels when modal opens or feed channels load
+  const initializedForOpen = useRef(false);
+
+  // Seed the checklist once per open. A save refetch must not reset it while the dialog is closing.
   useEffect(() => {
     if (!open) {
-      // Reset when modal closes
-      setSelectedChannelIds([]);
+      initializedForOpen.current = false;
       return;
     }
+    if (initializedForOpen.current) return;
 
     // When modal opens, try to get data from query cache first, then from feedChannelsArray
     // The cache might have array format (from useFeedChannels) or object format (from previous modal query)
@@ -126,9 +128,10 @@ export function FeedCustomizeModal({ open, onOpenChange }: FeedCustomizeModalPro
     if (channelsToUse.length > 0) {
       const channelIds = channelsToUse.map((c: any) => c.channelId || c.id).filter(Boolean);
       setSelectedChannelIds(channelIds);
+      initializedForOpen.current = true;
     } else if (!isLoadingFeedChannels) {
-      // Only set to empty if we're not loading (to avoid clearing while loading)
       setSelectedChannelIds([]);
+      initializedForOpen.current = true;
     }
   }, [open, feedChannelsArray, isLoadingFeedChannels, queryClient]);
 
@@ -230,15 +233,15 @@ export function FeedCustomizeModal({ open, onOpenChange }: FeedCustomizeModalPro
 
       return { success: true };
     },
-    onSuccess: async () => {
-      // Invalidate and refetch queries to update sidebar immediately
-      await queryClient.invalidateQueries({ queryKey: ["feed-channels"] });
-      await queryClient.refetchQueries({ queryKey: ["feed-channels"] });
-      queryClient.invalidateQueries({ queryKey: ["youtube-channels-all"] });
-      queryClient.invalidateQueries({ queryKey: ["youtube-channels-all-infinite"] });
+    onSuccess: () => {
       toast.success("Feed preferences saved");
-      setIsSaving(false);
       onOpenChange(false);
+      window.setTimeout(() => setIsSaving(false), 400);
+      // Refresh after close. Refetching while the dialog is still open re-runs
+      // the open effect and the dialog appears to open again, then closes.
+      void queryClient.invalidateQueries({ queryKey: ["feed-channels"] });
+      void queryClient.invalidateQueries({ queryKey: ["youtube-channels-all"] });
+      void queryClient.invalidateQueries({ queryKey: ["youtube-channels-all-infinite"] });
     },
     onError: (error: Error) => {
       toast.error(error.message || "Failed to save feed preferences");

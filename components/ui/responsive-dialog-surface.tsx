@@ -15,7 +15,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
-import { useDeferredIsMobile, useIsMobile } from "@/hooks/use-mobile";
+import { useDeferredIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
 export type ResponsiveDialogSurfaceProps = {
@@ -48,18 +48,18 @@ export function ResponsiveDialogSurface({
   bodyClassName,
   showCloseButton = true,
 }: ResponsiveDialogSurfaceProps) {
-  const isMobileNow = useIsMobile();
-  const isMobile = useDeferredIsMobile();
-  const wasMobileRef = React.useRef(isMobileNow);
+  const isMobileDeferred = useDeferredIsMobile();
+  // Keep the same dialog/drawer while it is open. Swapping them remounts the
+  // surface and plays the open animation again, then the close catches up.
+  const [chassisMobile, setChassisMobile] = React.useState(isMobileDeferred);
   const srTitle =
     accessibilityTitle ?? (typeof title === "string" ? title : "Dialog");
 
   React.useEffect(() => {
-    if (wasMobileRef.current !== isMobileNow) {
-      wasMobileRef.current = isMobileNow;
-      if (open) onOpenChange(false);
-    }
-  }, [isMobileNow, open, onOpenChange]);
+    if (!open) setChassisMobile(isMobileDeferred);
+  }, [open, isMobileDeferred]);
+
+  const isMobile = chassisMobile;
 
   const defaultHeader =
     title || description ? (

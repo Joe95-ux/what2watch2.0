@@ -588,12 +588,15 @@ export default function YouTubeVideoCard({
                     trigger={
                       <CircleActionButton
                         size="sm"
+                        type="button"
+                        style={{ transform: "none", willChange: "auto" }}
+                        className="!size-7 !min-h-7 !min-w-7 !rounded-full !p-0 scale-100 shadow-none transition-colors hover:scale-100 focus-visible:ring-0 data-[state=open]:scale-100 data-[state=open]:bg-black/60"
                         onClick={(e: React.MouseEvent) => {
                           e.preventDefault();
                           e.stopPropagation();
                         }}
                       >
-                        <Plus className="h-3 w-3 text-white" />
+                        <Plus className="size-3 text-white" />
                       </CircleActionButton>
                     }
                   />
@@ -601,13 +604,16 @@ export default function YouTubeVideoCard({
               ) : (
                 <CircleActionButton
                   size="sm"
+                  type="button"
+                  style={{ transform: "none", willChange: "auto" }}
+                  className="!size-7 !min-h-7 !min-w-7 !rounded-full !p-0 scale-100 shadow-none transition-colors hover:scale-100 focus-visible:ring-0"
                   onClick={(e: React.MouseEvent) => {
                     e.preventDefault();
                     e.stopPropagation();
                     void requireAuth(async () => undefined, "Sign in to manage playlists.");
                   }}
                 >
-                  <Plus className="h-3 w-3 text-white" />
+                  <Plus className="size-3 text-white" />
                 </CircleActionButton>
               )}
             </TooltipTrigger>

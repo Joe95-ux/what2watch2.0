@@ -135,16 +135,22 @@ export function DashboardCustomizeDialog({
         body: JSON.stringify({ dashboardLayout: next }),
       });
       if (!response.ok) throw new Error("Failed to save");
-      await queryClient.invalidateQueries({ queryKey: ["user-preferences"] });
+      queryClient.setQueryData(["user-preferences"], (current: { dashboardLayout?: unknown } | null | undefined) =>
+        current ? { ...current, dashboardLayout: next } : current
+      );
       toast.success("Home layout saved");
+      setSaving(false);
       onOpenChange(false);
       const href = dashboardLandingHref(next.landing);
-      if (layout.landing !== next.landing && pathname !== href) {
-        router.push(href);
-      }
+      const shouldNavigate = layout.landing !== next.landing && pathname !== href;
+      // Refresh and navigate after the dialog has committed closed. Doing either
+      // while it is still open remounts the surface and plays the open animation again.
+      window.setTimeout(() => {
+        void queryClient.invalidateQueries({ queryKey: ["user-preferences"] });
+        if (shouldNavigate) router.push(href);
+      }, 0);
     } catch {
       toast.error("Could not save the home layout");
-    } finally {
       setSaving(false);
     }
   };

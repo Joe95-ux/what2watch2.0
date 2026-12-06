@@ -94,6 +94,12 @@ export function YouTubeChannelSidebar({
   const { data: recommendations } = useYouTubeRecommendations();
   const { data: feedChannels = [], isLoading: isLoadingFeedChannels, refetch: refetchFeedChannels } = useFeedChannels();
   const [isCustomizeFeedOpen, setIsCustomizeFeedOpen] = useState(false);
+  const blockFeedCustomizeUntil = useRef(0);
+  const setFeedCustomizeOpen = (open: boolean) => {
+    if (open && Date.now() < blockFeedCustomizeUntil.current) return;
+    if (!open) blockFeedCustomizeUntil.current = Date.now() + 400;
+    setIsCustomizeFeedOpen(open);
+  };
   const activeChannelRef = useRef<HTMLButtonElement>(null);
 
   // Use feed channels and filter/search
@@ -509,7 +515,7 @@ export function YouTubeChannelSidebar({
                   }
                   return;
                 }
-                setIsCustomizeFeedOpen(true);
+                setFeedCustomizeOpen(true);
               }}
               className="h-7 px-2 text-xs cursor-pointer disabled:cursor-not-allowed"
               disabled={!isSignedIn}
@@ -548,7 +554,7 @@ export function YouTubeChannelSidebar({
                     }
                     return;
                   }
-                  setIsCustomizeFeedOpen(true);
+                  setFeedCustomizeOpen(true);
                 }}
                 className="cursor-pointer disabled:cursor-not-allowed"
                 disabled={!isSignedIn}
@@ -645,12 +651,10 @@ export function YouTubeChannelSidebar({
       <FeedCustomizeModal 
         open={isCustomizeFeedOpen} 
         onOpenChange={(newOpen) => {
-          setIsCustomizeFeedOpen(newOpen);
-          // Refetch feed channels when modal closes to update sidebar
+          setFeedCustomizeOpen(newOpen);
           if (!newOpen) {
-            queryClient.invalidateQueries({ queryKey: ["feed-channels"] });
-            // Explicitly refetch to ensure sidebar updates immediately
-            refetchFeedChannels();
+            void queryClient.invalidateQueries({ queryKey: ["feed-channels"] });
+            void refetchFeedChannels();
           }
         }} 
       />

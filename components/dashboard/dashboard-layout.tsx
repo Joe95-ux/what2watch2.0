@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, forwardRef, useState, useEffect } from "react";
+import { ReactNode, forwardRef, useState, useEffect, useRef } from "react";
 import {
   Sidebar,
   SidebarContent,
@@ -88,6 +88,12 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [themeIconMounted, setThemeIconMounted] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const blockCustomizeOpenUntil = useRef(0);
+  const setCustomizeOpenGuarded = (open: boolean) => {
+    if (open && Date.now() < blockCustomizeOpenUntil.current) return;
+    if (!open) blockCustomizeOpenUntil.current = Date.now() + 400;
+    setCustomizeOpen(open);
+  };
   const dashboardHref = useDashboardEntryHref();
 
   useEffect(() => {
@@ -458,7 +464,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                       </DropdownMenu>
                     </SidebarMenuItem>
                     <SidebarMenuItem>
-                      <SidebarMenuButton tooltip="Customize" onClick={() => setCustomizeOpen(true)}>
+                      <SidebarMenuButton tooltip="Customize" onClick={() => setCustomizeOpenGuarded(true)}>
                         <Palette />
                         <span>Customize</span>
                       </SidebarMenuButton>
@@ -520,7 +526,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           </div>
         </SidebarFooter>
       </Sidebar>
-      <DashboardCustomizeDialog open={customizeOpen} onOpenChange={setCustomizeOpen} />
+      <DashboardCustomizeDialog open={customizeOpen} onOpenChange={setCustomizeOpenGuarded} />
       <SidebarInset className="overflow-x-hidden min-w-0">
         {/* Dashboard Subnav - Fixed under navbar */}
         <DashboardSubnav />
