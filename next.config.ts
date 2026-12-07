@@ -54,6 +54,11 @@ const nextConfig: NextConfig = {
       },
       {
         protocol: "https",
+        hostname: "www.justwatch.com",
+        pathname: "/**",
+      },
+      {
+        protocol: "https",
         hostname: "widget.justwatch.com",
         pathname: "/**",
       },

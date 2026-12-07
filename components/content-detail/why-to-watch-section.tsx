@@ -8,14 +8,16 @@ import {
   CarouselPrevious,
 } from "@/components/ui/carousel";
 import { Skeleton } from "@/components/ui/skeleton";
+import Image from "next/image";
 import { Quote } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 interface JustWatchRecommendation {
   id: string;
   text: string;
   author?: string;
   authorRole?: string;
+  imageUrl?: string;
+  profileUrl?: string;
   source?: string;
 }
 
@@ -42,22 +44,30 @@ async function fetchRecommendations(
 }
 
 function RecommendationCard({ recommendation }: { recommendation: JustWatchRecommendation }) {
-  return (
-    <div className="rounded-2xl border border-border/60 p-4 text-left transition-colors hover:border-primary cursor-pointer h-full flex flex-col">
+  const body = (
+    <>
       <div className="flex items-center gap-3 mb-3">
         <div className="relative h-14 w-14 rounded-full overflow-hidden bg-muted flex-shrink-0">
-          <div className="absolute inset-0 bg-primary/10 flex items-center justify-center">
-            <Quote className="h-6 w-6 text-primary" />
-          </div>
+          {recommendation.imageUrl ? (
+            <Image
+              src={recommendation.imageUrl}
+              alt={recommendation.author || "Recommendation author"}
+              fill
+              className="object-cover"
+              sizes="56px"
+            />
+          ) : (
+            <div className="absolute inset-0 bg-primary/10 flex items-center justify-center">
+              <Quote className="h-6 w-6 text-primary" />
+            </div>
+          )}
         </div>
         <div className="min-w-0 flex-1">
           {recommendation.author && (
             <p className="font-medium text-sm line-clamp-1 mb-1">{recommendation.author}</p>
           )}
           {recommendation.authorRole && (
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <span>{recommendation.authorRole}</span>
-            </div>
+            <p className="text-xs text-muted-foreground">{recommendation.authorRole}</p>
           )}
         </div>
       </div>
@@ -65,8 +75,20 @@ function RecommendationCard({ recommendation }: { recommendation: JustWatchRecom
       {recommendation.source && (
         <p className="text-xs text-muted-foreground mt-2">{recommendation.source}</p>
       )}
-    </div>
+    </>
   );
+  const className =
+    "rounded-2xl border border-border/60 p-4 text-left transition-colors hover:border-primary h-full flex flex-col";
+
+  if (recommendation.profileUrl) {
+    return (
+      <a href={recommendation.profileUrl} target="_blank" rel="noreferrer" className={className}>
+        {body}
+      </a>
+    );
+  }
+
+  return <div className={className}>{body}</div>;
 }
 
 export default function WhyToWatchSection({

@@ -61,6 +61,8 @@ export interface JustWatchRecommendation {
   text: string;
   author?: string;
   authorRole?: string; // e.g., "Editor", "Celebrity"
+  imageUrl?: string;
+  profileUrl?: string;
   source?: string;
 }
 
@@ -660,53 +662,46 @@ export async function getJustWatchRecommendations(
     let data: Record<string, unknown> | null = null;
     let lastError: Error | null = null;
 
+    const readLists = (payload: Record<string, unknown>) => {
+      const pick = (snake: string, camel: string) => {
+        const value = payload[snake] ?? payload[camel];
+        return Array.isArray(value) ? (value as Array<Record<string, unknown>>) : [];
+      };
+      return [
+        ...pick("celebrity_recommendations", "celebrityrecommendations"),
+        ...pick("editor_recommendations", "editorrecommendations"),
+      ];
+    };
+
     for (const path of pathsToTry) {
+      const tryId = async (id: string) => {
+        const payload = (await fetchFromJustWatch(path, { id })) as Record<string, unknown>;
+        return { payload, count: readLists(payload).length };
+      };
       try {
-        data = (await fetchFromJustWatch(path, { id: String(tmdbId) })) as Record<string, unknown>;
-        if (process.env.NODE_ENV === "development") {
-          console.info("[JustWatch] WhyToWatch id format succeeded", {
-            idType: "numeric",
-            idValue: String(tmdbId),
-            path,
-            type,
-            tmdbId,
-            seasonNumber,
-            country,
-          });
+        const numeric = await tryId(String(tmdbId));
+        if (numeric.count > 0) {
+          data = numeric.payload;
+          break;
         }
-        break;
+        // Season routes often 200 with empty lists. Keep going so the title route can fill in.
+        data = data ?? numeric.payload;
       } catch (err) {
-        if (err instanceof Error && err.message.includes("404")) {
-          if (process.env.NODE_ENV === "development") {
-            console.info("[JustWatch] WhyToWatch numeric id returned 404, retrying tm-prefixed id", {
-              idValue: String(tmdbId),
-              path,
-              type,
-              tmdbId,
-              seasonNumber,
-              country,
-            });
-          }
-          try {
-            data = (await fetchFromJustWatch(path, { id: `tm${tmdbId}` })) as Record<string, unknown>;
-            if (process.env.NODE_ENV === "development") {
-              console.info("[JustWatch] WhyToWatch id format succeeded", {
-                idType: "tm-prefixed",
-                idValue: `tm${tmdbId}`,
-                path,
-                type,
-                tmdbId,
-                seasonNumber,
-                country,
-              });
-            }
-            break;
-          } catch (prefixedError) {
-            lastError = prefixedError instanceof Error ? prefixedError : new Error(String(prefixedError));
-            continue;
-          }
+        const is404 = err instanceof Error && err.message.includes("404");
+        if (!is404) {
+          lastError = err instanceof Error ? err : new Error(String(err));
+          continue;
         }
-        lastError = err instanceof Error ? err : new Error(String(err));
+        try {
+          const prefixed = await tryId(`tm${tmdbId}`);
+          if (prefixed.count > 0) {
+            data = prefixed.payload;
+            break;
+          }
+          data = data ?? prefixed.payload;
+        } catch (prefixedError) {
+          lastError = prefixedError instanceof Error ? prefixedError : new Error(String(prefixedError));
+        }
       }
     }
 
@@ -720,15 +715,32 @@ export async function getJustWatchRecommendations(
       return null;
     };
 
-    const celebrity = Array.isArray((data as any)?.celebrityrecommendations)
-      ? ((data as any).celebrityrecommendations as Array<Record<string, unknown>>)
-      : [];
-    const editorial = Array.isArray((data as any)?.editorrecommendations)
-      ? ((data as any).editorrecommendations as Array<Record<string, unknown>>)
-      : [];
-
-    const merged = [...celebrity, ...editorial];
+    const pickList = (snake: string, camel: string) => {
+      const value = (data as Record<string, unknown>)[snake] ?? (data as Record<string, unknown>)[camel];
+      return Array.isArray(value) ? (value as Array<Record<string, unknown>>) : [];
+    };
+    const merged = [
+      ...pickList("celebrity_recommendations", "celebrityrecommendations"),
+      ...pickList("editor_recommendations", "editorrecommendations"),
+    ];
     if (!merged.length) return [];
+
+    const roleLabel = (value: string | null) => {
+      if (!value) return undefined;
+      const known: Record<string, string> = {
+        JW_EDITOR: "Editor",
+        EDITOR: "Editor",
+        WRITER: "Writer",
+        CELEBRITY: "Celebrity",
+      };
+      return known[value] ?? value.replace(/_/g, " ").toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase());
+    };
+    const absoluteUrl = (value: string | null) => {
+      if (!value) return undefined;
+      if (value.startsWith("http://") || value.startsWith("https://")) return value;
+      if (value.startsWith("/")) return `https://www.justwatch.com${value}`;
+      return value;
+    };
 
     return merged
       .slice(0, 40)
@@ -738,18 +750,22 @@ export async function getJustWatchRecommendations(
         const text = [title, content].filter(Boolean).join(" — ").trim();
         if (!text) return null;
 
-        const firstName = stringFrom(rec.firstName);
-        const lastName = stringFrom(rec.lastName);
+        const firstName = stringFrom(rec.first_name) ?? stringFrom(rec.firstName);
+        const lastName = stringFrom(rec.last_name) ?? stringFrom(rec.lastName);
         const author = [firstName, lastName].filter(Boolean).join(" ").trim() || undefined;
-        const authorRole = stringFrom(rec.type) ?? undefined;
+        const authorRole = roleLabel(stringFrom(rec.type));
+        const imageUrl = absoluteUrl(stringFrom(rec.image_url) ?? stringFrom(rec.imageUrl));
+        const profileUrl = absoluteUrl(stringFrom(rec.url) ?? stringFrom(rec.profileUrl));
 
         const recommendation: JustWatchRecommendation = {
           id: `${tmdbId}-whytowatch-${idx}`,
           text,
-          source: "JustWatch Why to Watch",
+          source: "JustWatch",
         };
         if (author) recommendation.author = author;
         if (authorRole) recommendation.authorRole = authorRole;
+        if (imageUrl) recommendation.imageUrl = imageUrl;
+        if (profileUrl) recommendation.profileUrl = profileUrl;
         return recommendation;
       })
       .filter((r): r is JustWatchRecommendation => r !== null);
