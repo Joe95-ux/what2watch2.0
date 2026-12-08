@@ -287,19 +287,18 @@ export default function ContentDetailPage({ item, type }: ContentDetailPageProps
                 </div>
               </div>
             </div>
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-[260px_minmax(0,1fr)_200px]">
-              {/* Poster Skeleton */}
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-[260px_minmax(0,1fr)_200px] lg:items-stretch">
+              {/* Poster skeleton sets the row height on large screens */}
               <div className="hidden lg:block">
-                <Skeleton className="aspect-[2/3] rounded-lg" />
+                <Skeleton className="aspect-[2/3] w-full rounded-lg" />
               </div>
-              {/* Banner Skeleton — match grid row height (poster drives lg row); fill cell, not only min-height */}
-              <div className="relative min-h-[260px] md:min-h-[400px] lg:min-h-[260px] lg:h-full rounded-lg overflow-hidden">
+              {/* Banner fills that row. Fixed min-heights are only for stacked layouts, where the poster is hidden. */}
+              <div className="relative min-h-[260px] overflow-hidden rounded-lg md:min-h-[400px] lg:h-full lg:min-h-0">
                 <Skeleton className="absolute inset-0 size-full rounded-lg" />
               </div>
-              {/* Stats Skeleton */}
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-1">
-                <Skeleton className="h-24 lg:h-48 rounded-lg" />
-                <Skeleton className="h-24 lg:h-48 rounded-lg" />
+              <div className="grid grid-cols-2 gap-3 lg:h-full lg:grid-cols-1 lg:grid-rows-2">
+                <Skeleton className="h-24 rounded-lg lg:h-auto lg:min-h-0" />
+                <Skeleton className="h-24 rounded-lg lg:h-auto lg:min-h-0" />
               </div>
             </div>
           </div>
