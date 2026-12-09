@@ -21,7 +21,6 @@ import {
   getPosterUrl,
 } from "@/lib/tmdb";
 import { useDebounce } from "@/hooks/use-debounce";
-import { useIsMobile } from "@/hooks/use-mobile";
 import {
   useTrendingAll,
   useTrendingMovies,
@@ -147,12 +146,9 @@ export default function Search({ hasHeroSection = false, centered = false }: Sea
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const debouncedQuery = useDebounce(query, 300);
-  const [isMounted, setIsMounted] = useState(false);
   const { data: watchRegions = [] } = useWatchRegions();
   const { data: watchProviders = [] } = useWatchProviders(filters.watchRegion || "US", { all: true });
-
-  // Check if mobile (using standard md breakpoint: 768px)
-  const isMobile = useIsMobile();
+  // `centered` is the desktop bar. The icon instance is the other navbar slot, shown with CSS below `md`.
   const [trendingTab, setTrendingTab] = useState<SearchTrendingTab>("today");
 
   // Fetch trending content when search is expanded but query is empty
@@ -205,11 +201,6 @@ export default function Search({ hasHeroSection = false, centered = false }: Sea
         ? loadingMoviesWeek || loadingTVWeek
         : loadingTrendingAll);
 
-  // Prevent hydration mismatch by only showing content after mount
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
-
   useEffect(() => {
     // Fetch genres for filter dropdown
     fetch("/api/genres")
@@ -244,7 +235,7 @@ export default function Search({ hasHeroSection = false, centered = false }: Sea
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        if (isMobile) {
+        if (!centered) {
           setIsExpanded(false);
           setQuery("");
           setResults([]);
@@ -258,7 +249,7 @@ export default function Search({ hasHeroSection = false, centered = false }: Sea
       document.addEventListener("mousedown", handleClickOutside);
       return () => document.removeEventListener("mousedown", handleClickOutside);
     }
-  }, [isExpanded, isMobile]);
+  }, [isExpanded, centered]);
 
   const handleSearch = useCallback(async (searchQuery: string) => {
     if (!searchQuery.trim()) {
@@ -381,29 +372,8 @@ export default function Search({ hasHeroSection = false, centered = false }: Sea
 
   const hasActiveFilters = filters.type !== "all" || filters.genre.length > 0 || filters.year || filters.minRating > 0 || (filters.watchProvider !== undefined && filters.watchProvider > 0);
 
-  // Don't render until mounted to prevent hydration mismatch
-  if (!isMounted) {
-    return (
-      <div className="relative">
-        <Button
-          variant="ghost"
-          size="icon"
-          className={cn(
-            "h-9 w-9 transition-colors duration-300",
-            hasHeroSection && "hover:bg-black/20 text-white"
-          )}
-        >
-          <SearchIcon className={cn(
-            "h-5 w-5 transition-colors duration-300",
-            hasHeroSection && "text-white"
-          )} />
-        </Button>
-      </div>
-    );
-  }
-
-  // Mobile: Icon that expands to full-width search
-  if (isMobile) {
+  // Icon slot (hidden from `md` up). Desktop bar is the centered instance.
+  if (!centered) {
     return (
       <div ref={containerRef} className="relative">
         {!isExpanded ? (
