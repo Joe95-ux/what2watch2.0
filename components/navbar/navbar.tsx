@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { UnifiedNotificationCenter } from "@/components/notifications/unified-notification-center";
 import { FeedbackDropdown } from "./feedback-dropdown";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -173,9 +174,14 @@ export default function Navbar() {
           <div className="md:hidden">
             <Search hasHeroSection={useDarkNavbar} />
           </div>
-          {isLoaded && (
-            <div className="flex items-center gap-0 sm:gap-2">
-              {isSignedIn ? (
+          <div className="flex items-center gap-0 sm:gap-2">
+            {!isLoaded ? (
+              <>
+                <Skeleton className="hidden size-9 rounded-md bg-white/15 md:block" />
+                <Skeleton className="hidden size-9 rounded-md bg-white/15 md:block" />
+                <Skeleton className="size-8 rounded-full bg-white/15" />
+              </>
+            ) : isSignedIn ? (
                 <>
                   <div
                     className={cn(
@@ -207,8 +213,7 @@ export default function Navbar() {
                   </Button>
                 </SignInButton>
               )}
-            </div>
-          )}
+          </div>
         </div>
       </div>
 
