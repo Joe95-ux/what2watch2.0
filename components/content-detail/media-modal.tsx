@@ -2,11 +2,17 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
-import { TMDBVideo, getYouTubeEmbedUrl, getImageUrl } from "@/lib/tmdb";
+import { TMDBVideo, getImageUrl } from "@/lib/tmdb";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
+import {
+  AutoplayToggle,
+  GALLERY_AUTOPLAY_MS,
+  useGalleryAutoplay,
+  useYouTubeGalleryPlayer,
+} from "@/components/content-detail/gallery-autoplay";
 
 type MediaItem = 
   | { type: "video"; data: TMDBVideo }
@@ -28,21 +34,17 @@ export default function MediaModal({
   title,
 }: MediaModalProps) {
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [autoplay, setAutoplay] = useGalleryAutoplay(isOpen);
+  const openedRef = useRef(false);
 
-  // Update index when modal opens
-  useEffect(() => {
-    if (isOpen) {
-      setCurrentIndex(initialIndex);
-    }
-  }, [isOpen, initialIndex]);
-
-  // Stop video playback when modal closes
-  useEffect(() => {
-    if (!isOpen && iframeRef.current) {
-      iframeRef.current.src = "";
-    }
-  }, [isOpen]);
+  // Jump back to the requested item on open, before paint, without pulling
+  // autoplay back to the start while the gallery stays open.
+  if (!isOpen) {
+    openedRef.current = false;
+  } else if (!openedRef.current) {
+    openedRef.current = true;
+    if (currentIndex !== initialIndex) setCurrentIndex(initialIndex);
+  }
 
   const currentItem = items[currentIndex];
   const hasMultiple = items.length > 1;
@@ -60,6 +62,37 @@ export default function MediaModal({
       setCurrentIndex((index) => index + 1);
     }
   }, [canGoNext]);
+
+  const advanceAutoplay = useCallback(() => {
+    if (items.length < 2) return;
+    setCurrentIndex((index) => (index + 1) % items.length);
+  }, [items.length]);
+
+  const playerRef = useYouTubeGalleryPlayer({
+    active: isOpen && currentItem?.type === "video",
+    videoKey: currentItem?.type === "video" ? currentItem.data.key : null,
+    muted: true,
+    enabled: autoplay && hasMultiple,
+    onEnded: advanceAutoplay,
+  });
+
+  useEffect(() => {
+    if (!isOpen || !autoplay || !hasMultiple || currentItem?.type !== "image") return;
+
+    let timer = window.setTimeout(advanceAutoplay, GALLERY_AUTOPLAY_MS);
+    const onVisibility = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) {
+        timer = window.setTimeout(advanceAutoplay, GALLERY_AUTOPLAY_MS);
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [advanceAutoplay, autoplay, currentIndex, currentItem?.type, hasMultiple, isOpen]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -93,24 +126,45 @@ export default function MediaModal({
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         {currentItem.type === "video" ? (
-          <div className="flex h-12 items-center justify-between border-b border-gray-800 px-4 text-white">
-            <p className="truncate text-sm font-medium">{currentItem.data.name || title}</p>
-            <button
-              onClick={onClose}
-              className="flex h-9 w-9 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
-              aria-label="Close"
-            >
-              <X className="h-5 w-5" />
-            </button>
+          <div className="flex min-h-12 items-center justify-between gap-3 border-b border-gray-800 px-4 text-white">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium">{currentItem.data.name || title}</p>
+              {hasMultiple ? (
+                <p className="text-xs text-white/70">
+                  {currentIndex + 1} / {items.length}
+                </p>
+              ) : null}
+            </div>
+            <div className="flex shrink-0 items-center gap-3">
+              {hasMultiple ? (
+                <AutoplayToggle checked={autoplay} onCheckedChange={setAutoplay} />
+              ) : null}
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
           </div>
         ) : (
-          <button
-            onClick={onClose}
-            className="absolute top-4 right-4 z-50 h-14 w-14 rounded-full bg-black/60 hover:bg-black/80 flex items-center justify-center transition-colors cursor-pointer"
-            aria-label="Close"
-          >
-            <X className="h-7 w-7 text-white" />
-          </button>
+          <div className="absolute top-4 right-4 z-50 flex items-center gap-3">
+            {hasMultiple ? (
+              <div className="flex h-14 items-center rounded-full bg-black/60 px-3.5 backdrop-blur-md">
+                <AutoplayToggle checked={autoplay} onCheckedChange={setAutoplay} />
+              </div>
+            ) : null}
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-14 w-14 items-center justify-center rounded-full bg-black/60 transition-colors hover:bg-black/80 cursor-pointer"
+              aria-label="Close"
+            >
+              <X className="h-7 w-7 text-white" />
+            </button>
+          </div>
         )}
 
         {/* Navigation Buttons */}
@@ -159,17 +213,10 @@ export default function MediaModal({
         {/* Media Content */}
         <div className="relative min-h-0 w-full bg-black">
           {currentItem.type === "video" ? (
-            <div className="relative w-full h-full">
-              <iframe
-                ref={iframeRef}
-                key={currentItem.data.id}
-                src={getYouTubeEmbedUrl(currentItem.data.key, true)}
-                className="w-full h-full"
-                allow="autoplay; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                title={currentItem.data.name}
-              />
-            </div>
+            <div
+              ref={playerRef}
+              className="h-full w-full [&_iframe]:!h-full [&_iframe]:!w-full"
+            />
           ) : (
             <div className="relative w-full h-full flex items-center justify-center p-4">
               <Image

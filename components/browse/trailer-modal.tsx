@@ -2,10 +2,15 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { X, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
-import { TMDBVideo, getYouTubeEmbedUrl } from "@/lib/tmdb";
+import { TMDBVideo } from "@/lib/tmdb";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import {
+  AutoplayToggle,
+  useGalleryAutoplay,
+  useYouTubeGalleryPlayer,
+} from "@/components/content-detail/gallery-autoplay";
 
 interface TrailerModalProps {
   video: TMDBVideo | null;
@@ -33,7 +38,9 @@ export default function TrailerModal({
   initialVideoId,
 }: TrailerModalProps) {
   const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [playerSession, setPlayerSession] = useState(0);
+  const [autoplay, setAutoplay] = useGalleryAutoplay(isOpen);
+  const appliedSelection = useRef<string | null>(null);
 
   // Filter to only YouTube videos - memoized to prevent unnecessary re-renders
   const youtubeVideos = useMemo(() => {
@@ -48,20 +55,21 @@ export default function TrailerModal({
     ? youtubeVideos[Math.min(currentVideoIndex, youtubeVideos.length - 1)]
     : null;
 
-  // Reset video index when modal opens or when selected video changes
+  // Pick the starting video when the modal opens or the requested trailer
+  // changes. Later next/previous/autoplay moves must not be pulled back.
   useEffect(() => {
     if (!isOpen) {
-      setCurrentVideoIndex(0);
-      if (iframeRef.current) {
-        iframeRef.current.src = "";
-      }
+      appliedSelection.current = null;
+      setPlayerSession(0);
       return;
     }
 
-    if (youtubeVideos.length === 0) {
-      setCurrentVideoIndex(0);
-      return;
-    }
+    if (youtubeVideos.length === 0) return;
+
+    const selection = initialVideoId ?? video?.id ?? "__default__";
+    if (appliedSelection.current === selection) return;
+    appliedSelection.current = selection;
+    setPlayerSession((session) => session + 1);
 
     if (initialVideoId) {
       const initialIndex = youtubeVideos.findIndex((v) => v.id === initialVideoId);
@@ -74,9 +82,10 @@ export default function TrailerModal({
     if (video) {
       const index = youtubeVideos.findIndex((v) => v.id === video.id);
       setCurrentVideoIndex(index >= 0 ? index : 0);
-    } else {
-      setCurrentVideoIndex(0);
+      return;
     }
+
+    setCurrentVideoIndex(0);
   }, [isOpen, video, youtubeVideos, initialVideoId]);
 
   // Ensure the index stays within bounds when the list of videos changes
@@ -135,43 +144,16 @@ export default function TrailerModal({
       : "We couldn't load trailers right now.");
 
   const handleClose = () => {
-    // Stop video playback immediately
-    if (iframeRef.current) {
-      iframeRef.current.src = "";
-    }
     onClose();
   };
 
-  useEffect(() => {
-    if (!isOpen || !hasMultipleVideos) return;
-
-    const handleYouTubeMessage = (event: MessageEvent) => {
-      // Only process messages from YouTube
-      if (!event.origin.includes("youtube.com") && !event.origin.includes("youtu.be")) return;
-      
-      let data = event.data;
-      if (typeof data === "string") {
-        try {
-          data = JSON.parse(data);
-        } catch {
-          return;
-        }
-      }
-      
-      // YouTube iframe API sends state change events
-      // State 0 = ENDED, which means the video finished playing
-      if (typeof data === "object" && data !== null && data.event === "onStateChange") {
-        const state = data.info ?? data.data;
-        if (state === 0) {
-          // Video ended - advance to next video
-          advanceToNextVideo();
-        }
-      }
-    };
-
-    window.addEventListener("message", handleYouTubeMessage);
-    return () => window.removeEventListener("message", handleYouTubeMessage);
-  }, [isOpen, hasMultipleVideos, advanceToNextVideo]);
+  const playerRef = useYouTubeGalleryPlayer({
+    active: isOpen && !isLoading && playerSession > 0 && !!currentVideo?.key,
+    videoKey: currentVideo?.key ?? null,
+    muted: false,
+    enabled: autoplay && hasMultipleVideos,
+    onEnded: advanceToNextVideo,
+  });
 
   return (
     <Dialog open={isOpen} onOpenChange={handleClose}>
@@ -185,8 +167,8 @@ export default function TrailerModal({
           {descriptionText}
         </DialogDescription>
         
-        <div className="flex h-12 items-center justify-between border-b border-gray-800 px-4 text-white">
-          <div className="min-w-0">
+        <div className="flex min-h-12 items-center justify-between gap-3 border-b border-gray-800 px-4 text-white">
+          <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">{currentVideo?.name ?? `${title} trailers`}</p>
             {hasMultipleVideos && !isLoading ? (
               <p className="text-xs text-white/70">
@@ -194,13 +176,19 @@ export default function TrailerModal({
               </p>
             ) : null}
           </div>
-          <button
-            onClick={handleClose}
-            className="flex h-9 w-9 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
-            aria-label="Close"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-3">
+            {hasMultipleVideos && !isLoading ? (
+              <AutoplayToggle checked={autoplay} onCheckedChange={setAutoplay} />
+            ) : null}
+            <button
+              type="button"
+              onClick={handleClose}
+              className="flex h-9 w-9 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+              aria-label="Close"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Video Player / States */}
@@ -211,29 +199,10 @@ export default function TrailerModal({
               <p className="text-white/80 text-sm">Loading trailers...</p>
             </div>
           ) : currentVideo && isOpen ? (
-            <div className="relative w-full h-full">
-              <iframe
-                ref={iframeRef}
-                key={currentVideo.id} // Force re-render when video changes
-                src={(() => {
-                  // Build URL without loop parameter so video can end and advance to next
-                  const params = new URLSearchParams({
-                    autoplay: "1",
-                    mute: "0",
-                    controls: "1",
-                    rel: "0",
-                    modestbranding: "1",
-                    playsinline: "1",
-                    enablejsapi: "1",
-                  });
-                  return `https://www.youtube.com/embed/${currentVideo.key}?${params.toString()}`;
-                })()}
-                className="w-full h-full"
-                allow="autoplay; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                title={`${title} - ${currentVideo.name}`}
-              />
-            </div>
+            <div
+              ref={playerRef}
+              className="h-full w-full [&_iframe]:!h-full [&_iframe]:!w-full"
+            />
           ) : (
             <div className="flex flex-col items-center gap-4 px-6 text-center">
               <p className="text-white text-lg font-semibold">
