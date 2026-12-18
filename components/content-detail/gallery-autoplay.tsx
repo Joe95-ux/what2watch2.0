@@ -115,65 +115,6 @@ function buildEmbedUrl(videoKey: string, muted: boolean) {
   return `https://www.youtube.com/embed/${videoKey}?${params.toString()}`;
 }
 
-type YouTubePlayer = {
-  destroy: () => void;
-  loadVideoById: (videoId: string) => void;
-  playVideo: () => void;
-  getPlayerState: () => number;
-  getCurrentTime?: () => number;
-};
-
-declare global {
-  interface Window {
-    YT?: {
-      Player: new (
-        element: HTMLElement | string,
-        options: {
-          events?: {
-            onReady?: (event: { target: YouTubePlayer }) => void;
-            onStateChange?: (event: { data: number; target: YouTubePlayer }) => void;
-          };
-        }
-      ) => YouTubePlayer;
-      ready?: (callback: () => void) => void;
-    };
-    onYouTubeIframeAPIReady?: () => void;
-  }
-}
-
-let youtubeApiPromise: Promise<void> | null = null;
-
-function loadYouTubeApi() {
-  if (typeof window === "undefined") return Promise.resolve();
-  if (window.YT?.Player) return Promise.resolve();
-  if (youtubeApiPromise) return youtubeApiPromise;
-
-  youtubeApiPromise = new Promise<void>((resolve) => {
-    if (!document.querySelector("script[src='https://www.youtube.com/iframe_api']")) {
-      const script = document.createElement("script");
-      script.src = "https://www.youtube.com/iframe_api";
-      script.async = true;
-      document.head.appendChild(script);
-    }
-
-    const wait = () => {
-      if (window.YT?.Player) {
-        resolve();
-        return;
-      }
-      // The loader replaces onYouTubeIframeAPIReady. YT.ready survives that.
-      if (window.YT?.ready) {
-        window.YT.ready(() => resolve());
-        return;
-      }
-      window.setTimeout(wait, 40);
-    };
-    wait();
-  });
-
-  return youtubeApiPromise;
-}
-
 function postToPlayer(iframe: HTMLIFrameElement | null, payload: unknown) {
   iframe?.contentWindow?.postMessage(JSON.stringify(payload), "*");
 }
@@ -186,6 +127,13 @@ function armYouTubeEmbed(iframe: HTMLIFrameElement | null) {
     event: "command",
     func: "addEventListener",
     args: ["onStateChange"],
+    id,
+    channel: "widget",
+  });
+  postToPlayer(iframe, {
+    event: "command",
+    func: "playVideo",
+    args: [],
     id,
     channel: "widget",
   });
@@ -234,130 +182,59 @@ export function GalleryVideoFrame({
   enabled: boolean;
   onEnded: () => void;
 }) {
-  const reactId = useId().replace(/:/g, "");
-  const playerDomId = `w2w-player-${reactId}`;
+  const playerDomId = `w2w-player-${useId().replace(/:/g, "")}`;
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const playerRef = useRef<YouTubePlayer | null>(null);
-  const shownKeyRef = useRef(videoKey);
-  const initialKeyRef = useRef(videoKey);
-  const playedKeyRef = useRef<string | null>(null);
-  const advancedKeyRef = useRef<string | null>(null);
   const enabledRef = useRef(enabled);
   const onEndedRef = useRef(onEnded);
-  const mutedRef = useRef(muted);
-  const [frameSrc, setFrameSrc] = useState(() => buildEmbedUrl(videoKey, muted));
+  const loadedAtRef = useRef(0);
+  const playedRef = useRef(false);
+  const advancedRef = useRef(false);
   enabledRef.current = enabled;
   onEndedRef.current = onEnded;
-  mutedRef.current = muted;
-
-  const noteState = useCallback((state: number | null) => {
-    const key = shownKeyRef.current;
-    if (!key || state === null) return;
-    if (state === YOUTUBE_PLAYING) {
-      playedKeyRef.current = key;
-      return;
-    }
-    if (state !== YOUTUBE_ENDED || !enabledRef.current) return;
-    if (playedKeyRef.current !== key || advancedKeyRef.current === key) return;
-    advancedKeyRef.current = key;
-    onEndedRef.current();
-  }, []);
 
   useEffect(() => {
-    const iframe = iframeRef.current;
-    if (!iframe) return;
-    let cancelled = false;
-    let player: YouTubePlayer | null = null;
-
-    void loadYouTubeApi().then(() => {
-      if (cancelled || !iframeRef.current || !window.YT?.Player) return;
-      player = new window.YT.Player(iframeRef.current, {
-        events: {
-          onReady: (event) => {
-            if (cancelled) return;
-            playerRef.current = event.target;
-            const pending = shownKeyRef.current;
-            if (pending && pending !== initialKeyRef.current) {
-              event.target.loadVideoById(pending);
-              event.target.playVideo();
-              return;
-            }
-            try {
-              const state = event.target.getPlayerState();
-              const time = event.target.getCurrentTime?.() ?? 0;
-              if (state === YOUTUBE_PLAYING || time > 0.5) {
-                playedKeyRef.current = shownKeyRef.current;
-              }
-              noteState(state);
-            } catch {
-              // The player can report state before the widget is queryable.
-            }
-          },
-          onStateChange: (event) => noteState(event.data),
-        },
-      });
-    });
-
-    const timers = [0, 400, 1200, 2500].map((delay) =>
-      window.setTimeout(() => {
-        if (!playerRef.current) armYouTubeEmbed(iframeRef.current);
-      }, delay)
-    );
-
-    return () => {
-      cancelled = true;
-      timers.forEach((timer) => window.clearTimeout(timer));
-      playerRef.current = null;
-      try {
-        player?.destroy();
-      } catch {
-        // React removes the iframe on close.
-      }
-    };
-    // The player is attached once per open. Later clips use loadVideoById.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [noteState]);
+    loadedAtRef.current = Date.now();
+    playedRef.current = false;
+    advancedRef.current = false;
+  }, [videoKey]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      if (playerRef.current) return;
-      noteState(readPlayerUpdate(event, iframeRef.current));
+      const state = readPlayerUpdate(event, iframeRef.current);
+      if (state === YOUTUBE_PLAYING) {
+        playedRef.current = true;
+        return;
+      }
+      if (state !== YOUTUBE_ENDED || !enabledRef.current || advancedRef.current) return;
+      const elapsed = Date.now() - loadedAtRef.current;
+      // Ignore the startup "ended" pulse. A real finish either follows playback
+      // or arrives well after the embed has loaded.
+      if (!playedRef.current && elapsed < 1500) return;
+      advancedRef.current = true;
+      onEndedRef.current();
     };
+
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [noteState]);
-
-  useEffect(() => {
-    if (shownKeyRef.current === videoKey) return;
-    shownKeyRef.current = videoKey;
-    const player = playerRef.current;
-    if (player) {
-      try {
-        player.loadVideoById(videoKey);
-        player.playVideo();
-        return;
-      } catch {
-        playerRef.current = null;
-      }
-    }
-
-    const timer = window.setTimeout(() => {
-      if (playerRef.current || shownKeyRef.current !== videoKey) return;
-      setFrameSrc(buildEmbedUrl(videoKey, mutedRef.current));
-    }, 600);
-
-    return () => window.clearTimeout(timer);
-  }, [muted, videoKey]);
+  }, []);
 
   return (
     <iframe
+      key={videoKey}
       id={playerDomId}
       ref={iframeRef}
-      src={frameSrc}
+      src={buildEmbedUrl(videoKey, muted)}
       title={title}
       className="absolute inset-0 h-full w-full"
       allow="autoplay; encrypted-media; gyroscope; picture-in-picture"
       allowFullScreen
+      onLoad={() => {
+        loadedAtRef.current = Date.now();
+        const arm = () => armYouTubeEmbed(iframeRef.current);
+        arm();
+        window.setTimeout(arm, 300);
+        window.setTimeout(arm, 1000);
+      }}
     />
   );
 }
