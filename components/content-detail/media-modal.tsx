@@ -232,7 +232,7 @@ export default function MediaModal({
             />
           ) : (
             <div className="relative h-full w-full">
-              <div className="absolute inset-4">
+              <div className="absolute inset-x-4 top-0 bottom-0">
                 <Image
                   src={getImageUrl(currentItem.data.file_path, "original")}
                   alt={`${title} - Image ${currentIndex + 1}`}
