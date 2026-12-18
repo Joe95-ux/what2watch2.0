@@ -18,24 +18,42 @@ type MediaItem =
   | { type: "video"; data: TMDBVideo }
   | { type: "image"; data: { file_path: string } };
 
+export type PhotoGroup = {
+  id: string;
+  label: string;
+  items: Array<{ file_path: string }>;
+};
+
 interface MediaModalProps {
-  items: MediaItem[];
+  items?: MediaItem[];
   initialIndex: number;
   isOpen: boolean;
   onClose: () => void;
   title: string;
+  photoGroups?: PhotoGroup[];
+  initialGroupId?: string;
 }
 
 export default function MediaModal({
-  items,
+  items = [],
   initialIndex,
   isOpen,
   onClose,
   title,
+  photoGroups,
+  initialGroupId,
 }: MediaModalProps) {
+  const availableGroups = (photoGroups ?? []).filter((group) => group.items.length > 0);
+  const fallbackGroupId = availableGroups[0]?.id ?? "";
+  const [groupId, setGroupId] = useState(initialGroupId || fallbackGroupId);
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [autoplay, setAutoplay] = useGalleryAutoplay(isOpen);
   const openedRef = useRef(false);
+
+  const openGroupId =
+    (initialGroupId && availableGroups.some((group) => group.id === initialGroupId)
+      ? initialGroupId
+      : fallbackGroupId);
 
   // Jump back to the requested item on open, before paint, without pulling
   // autoplay back to the start while the gallery stays open.
@@ -43,13 +61,20 @@ export default function MediaModal({
     openedRef.current = false;
   } else if (!openedRef.current) {
     openedRef.current = true;
+    if (groupId !== openGroupId) setGroupId(openGroupId);
     if (currentIndex !== initialIndex) setCurrentIndex(initialIndex);
   }
 
-  const currentItem = items[currentIndex];
-  const hasMultiple = items.length > 1;
+  const activeGroup =
+    availableGroups.find((group) => group.id === groupId) ?? availableGroups[0];
+  const viewItems: MediaItem[] = activeGroup
+    ? activeGroup.items.map((photo) => ({ type: "image", data: photo }))
+    : items;
+
+  const currentItem = viewItems[currentIndex];
+  const hasMultiple = viewItems.length > 1;
   const canGoPrev = hasMultiple && currentIndex > 0;
-  const canGoNext = hasMultiple && currentIndex < items.length - 1;
+  const canGoNext = hasMultiple && currentIndex < viewItems.length - 1;
 
   const handlePrev = useCallback(() => {
     if (canGoPrev) {
@@ -64,9 +89,15 @@ export default function MediaModal({
   }, [canGoNext]);
 
   const advanceAutoplay = useCallback(() => {
-    if (items.length < 2) return;
-    setCurrentIndex((index) => (index + 1) % items.length);
-  }, [items.length]);
+    if (viewItems.length < 2) return;
+    setCurrentIndex((index) => (index + 1) % viewItems.length);
+  }, [viewItems.length]);
+
+  const selectGroup = (nextGroupId: string) => {
+    if (nextGroupId === activeGroup?.id) return;
+    setGroupId(nextGroupId);
+    setCurrentIndex(0);
+  };
 
   useEffect(() => {
     if (!isOpen || !autoplay || !hasMultiple || currentItem?.type !== "image") return;
@@ -111,8 +142,10 @@ export default function MediaModal({
       <DialogContent
         showCloseButton={false}
         className={cn(
-          "!max-w-[90vw] !w-full !h-[90vh] !max-h-[90vh] !top-1/2 !left-1/2 !-translate-x-1/2 !-translate-y-1/2 overflow-hidden p-0 gap-0 bg-black !border-gray-800 dark:!border-gray-800",
-          currentItem.type === "video" && "grid grid-rows-[auto_minmax(0,1fr)_auto]"
+          "grid !max-w-[90vw] !w-full !h-[90vh] !max-h-[90vh] !top-1/2 !left-1/2 !-translate-x-1/2 !-translate-y-1/2 overflow-hidden p-0 gap-0 bg-black !border-gray-800 dark:!border-gray-800",
+          currentItem.type === "video"
+            ? "grid-rows-[auto_minmax(0,1fr)_auto]"
+            : "grid-rows-[auto_minmax(0,1fr)]"
         )}
         aria-describedby={undefined}
       >
@@ -123,7 +156,7 @@ export default function MediaModal({
               <p className="truncate text-sm font-medium">{currentItem.data.name || title}</p>
               {hasMultiple ? (
                 <p className="text-xs text-white/70">
-                  {currentIndex + 1} / {items.length}
+                  {currentIndex + 1} / {viewItems.length}
                 </p>
               ) : null}
             </div>
@@ -142,64 +175,48 @@ export default function MediaModal({
             </div>
           </div>
         ) : (
-          <div className="absolute top-4 right-4 z-50 flex items-center gap-3">
-            {hasMultiple ? (
-              <div className="flex h-8 items-center rounded-full bg-black/60 px-2.5 backdrop-blur-md">
-                <AutoplayToggle checked={autoplay} onCheckedChange={setAutoplay} />
-              </div>
-            ) : null}
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex h-14 w-14 items-center justify-center rounded-full bg-black/60 transition-colors hover:bg-black/80 cursor-pointer"
-              aria-label="Close"
-            >
-              <X className="h-7 w-7 text-white" />
-            </button>
-          </div>
-        )}
-
-        {/* Navigation Buttons */}
-        {hasMultiple && currentItem.type !== "video" && (
-          <>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={handlePrev}
-              disabled={!canGoPrev}
-              className={cn(
-                "absolute left-4 top-1/2 -translate-y-1/2 z-50 h-16 w-16 rounded-full",
-                "bg-black/60 hover:bg-black/80 text-white",
-                "transition-opacity duration-300",
-                !canGoPrev ? "opacity-50 cursor-not-allowed" : "cursor-pointer"
+          <div className="flex h-12 items-center gap-3 border-b border-white/10 bg-black px-3 text-white">
+            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+              {availableGroups.length > 1 ? (
+                availableGroups.map((group) => {
+                  const selected = group.id === activeGroup?.id;
+                  return (
+                    <button
+                      key={group.id}
+                      type="button"
+                      onClick={() => selectGroup(group.id)}
+                      className={cn(
+                        "shrink-0 cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors",
+                        selected
+                          ? "bg-white text-black"
+                          : "text-white/70 hover:bg-white/10 hover:text-white"
+                      )}
+                    >
+                      {group.label}
+                    </button>
+                  );
+                })
+              ) : (
+                <p className="truncate text-sm font-medium">{title}</p>
               )}
-              aria-label="Previous"
-            >
-              <ChevronLeft className="size-6" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={handleNext}
-              disabled={!canGoNext}
-              className={cn(
-                "absolute right-4 top-1/2 -translate-y-1/2 z-50 h-16 w-16 rounded-full",
-                "bg-black/60 hover:bg-black/80 text-white",
-                "transition-opacity duration-300",
-                !canGoNext ? "opacity-50 cursor-not-allowed" : "cursor-pointer"
-              )}
-              aria-label="Next"
-            >
-              <ChevronRight className="size-6" />
-            </Button>
-
-            {/* Counter */}
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-50 bg-black/60 px-4 py-2 rounded-full">
-              <span className="text-white text-sm">
-                {currentIndex + 1} / {items.length}
-              </span>
             </div>
-          </>
+            <div className="flex shrink-0 items-center gap-3">
+              <span className="text-xs text-white/60 tabular-nums">
+                {currentIndex + 1} / {viewItems.length}
+              </span>
+              {hasMultiple ? (
+                <AutoplayToggle checked={autoplay} onCheckedChange={setAutoplay} />
+              ) : null}
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/10"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
         )}
 
         {/* Media Content */}
@@ -214,15 +231,49 @@ export default function MediaModal({
               onEnded={advanceAutoplay}
             />
           ) : (
-            <div className="relative w-full h-full flex items-center justify-center p-4">
-              <Image
-                src={getImageUrl(currentItem.data.file_path, "original")}
-                alt={`${title} - Image ${currentIndex + 1}`}
-                fill
-                className="object-contain"
-                unoptimized
-                priority
-              />
+            <div className="relative h-full w-full">
+              <div className="absolute inset-4">
+                <Image
+                  src={getImageUrl(currentItem.data.file_path, "original")}
+                  alt={`${title} - Image ${currentIndex + 1}`}
+                  fill
+                  className="object-contain"
+                  unoptimized
+                  priority
+                />
+              </div>
+              {hasMultiple ? (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={handlePrev}
+                    disabled={!canGoPrev}
+                    className={cn(
+                      "absolute top-1/2 left-4 z-10 h-12 w-12 -translate-y-1/2 rounded-full",
+                      "bg-black/60 text-white hover:bg-black/80",
+                      !canGoPrev ? "cursor-not-allowed opacity-40" : "cursor-pointer"
+                    )}
+                    aria-label="Previous"
+                  >
+                    <ChevronLeft className="size-5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={handleNext}
+                    disabled={!canGoNext}
+                    className={cn(
+                      "absolute top-1/2 right-4 z-10 h-12 w-12 -translate-y-1/2 rounded-full",
+                      "bg-black/60 text-white hover:bg-black/80",
+                      !canGoNext ? "cursor-not-allowed opacity-40" : "cursor-pointer"
+                    )}
+                    aria-label="Next"
+                  >
+                    <ChevronRight className="size-5" />
+                  </Button>
+                </>
+              ) : null}
             </div>
           )}
         </div>
@@ -244,7 +295,7 @@ export default function MediaModal({
               Previous
             </Button>
             <span className="text-xs text-white/70">
-              {currentIndex + 1} / {items.length}
+              {currentIndex + 1} / {viewItems.length}
             </span>
             <Button
               variant="ghost"

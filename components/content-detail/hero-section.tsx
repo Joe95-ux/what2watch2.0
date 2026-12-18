@@ -757,7 +757,11 @@ export default function HeroSection({
 
       {photoMediaItems.length > 0 && (
         <MediaModal
-          items={photoMediaItems}
+          photoGroups={[
+            { id: "backdrops", label: "Backdrops", items: details?.images?.backdrops ?? [] },
+            { id: "posters", label: "Posters", items: details?.images?.posters ?? [] },
+            { id: "stills", label: "Stills", items: details?.images?.stills ?? [] },
+          ]}
           initialIndex={0}
           isOpen={isPhotosModalOpen}
           onClose={() => setIsPhotosModalOpen(false)}

@@ -17,19 +17,26 @@ interface ImagesSectionProps {
 export default function ImagesSection({ images, title }: ImagesSectionProps) {
   const [selectedImageIndex, setSelectedImageIndex] = useState<number | null>(null);
 
-  // Combine all images
-  const allImages = [
-    ...(images.backdrops || []),
-    ...(images.posters || []),
-    ...(images.stills || []),
-  ].filter((img) => !!img?.file_path);
+  const photoGroups = [
+    { id: "backdrops", label: "Backdrops", items: (images.backdrops || []).filter((img) => img?.file_path) },
+    { id: "posters", label: "Posters", items: (images.posters || []).filter((img) => img?.file_path) },
+    { id: "stills", label: "Stills", items: (images.stills || []).filter((img) => img?.file_path) },
+  ];
+  const allImages = photoGroups.flatMap((group) => group.items);
+
+  const selectedLocation = (() => {
+    if (selectedImageIndex === null) return null;
+    let remaining = selectedImageIndex;
+    for (const group of photoGroups) {
+      if (remaining < group.items.length) {
+        return { groupId: group.id, index: remaining };
+      }
+      remaining -= group.items.length;
+    }
+    return { groupId: photoGroups[0]?.id, index: 0 };
+  })();
 
   if (allImages.length === 0) return null;
-
-  const mediaItems = allImages.map((img) => ({
-    type: "image" as const,
-    data: { file_path: img.file_path },
-  }));
 
   return (
     <>
@@ -56,11 +63,12 @@ export default function ImagesSection({ images, title }: ImagesSectionProps) {
         </div>
       </div>
 
-      {selectedImageIndex !== null && (
+      {selectedLocation && (
         <MediaModal
-          items={mediaItems}
-          initialIndex={selectedImageIndex}
-          isOpen={selectedImageIndex !== null}
+          photoGroups={photoGroups}
+          initialGroupId={selectedLocation.groupId}
+          initialIndex={selectedLocation.index}
+          isOpen
           onClose={() => setSelectedImageIndex(null)}
           title={title}
         />

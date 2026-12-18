@@ -49,8 +49,7 @@ export function useGalleryAutoplay(isOpen: boolean) {
 }
 
 /**
- * Compact iOS switch. UISwitch is 51×31pt; toolbar and overlay placements
- * scale that by about 0.75, which keeps the same pill, inset, and knob.
+ * iOS 26 switch: a short pill track and a wide, flattened knob.
  */
 export function AutoplayToggle({
   checked,
@@ -64,7 +63,7 @@ export function AutoplayToggle({
   const labelId = useId();
 
   return (
-    <div className={cn("flex shrink-0 items-center gap-1.5", className)}>
+    <div className={cn("flex shrink-0 items-center gap-2", className)}>
       <span
         id={labelId}
         className="!text-[11px] !leading-none font-medium whitespace-nowrap text-white/80"
@@ -82,14 +81,14 @@ export function AutoplayToggle({
           onCheckedChange(!checked);
         }}
         className={cn(
-          "relative h-[24px] w-[40px] shrink-0 cursor-pointer rounded-full p-0 transition-colors duration-200 ease-out focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none",
-          checked ? "bg-[#34C759]" : "bg-[#48484A]"
+          "relative h-[30px] w-[56px] shrink-0 cursor-pointer rounded-full p-0 transition-colors duration-200 ease-out focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none",
+          checked ? "bg-[#34C759]" : "bg-[#3A3A3C]"
         )}
       >
         <span
           aria-hidden
           className={cn(
-            "pointer-events-none absolute top-[2px] left-[2px] size-[20px] rounded-full bg-white shadow-[0_2px_4px_rgba(0,0,0,0.28),0_0_0_0.5px_rgba(0,0,0,0.04)] transition-transform duration-200 ease-[cubic-bezier(0.2,0.85,0.32,1.15)]",
+            "pointer-events-none absolute top-[3px] left-[3px] h-[24px] w-[34px] rounded-full bg-white shadow-[0_1px_1px_rgba(0,0,0,0.12),0_1px_3px_rgba(0,0,0,0.16)] transition-transform duration-200 ease-out",
             checked ? "translate-x-[16px]" : "translate-x-0"
           )}
         />

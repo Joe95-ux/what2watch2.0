@@ -128,7 +128,12 @@ export default function PhotosSection({ backdrops, posters, stills, isLoading }:
       {/* Media Modal */}
       {selectedImageIndex !== null && (
         <MediaModal
-          items={currentPhotos.map((photo) => ({ type: "image" as const, data: photo }))}
+          photoGroups={[
+            { id: "backdrops", label: "Backdrops", items: photos.backdrops },
+            { id: "posters", label: "Posters", items: photos.posters },
+            { id: "stills", label: "Stills", items: photos.stills },
+          ]}
+          initialGroupId={selectedType}
           initialIndex={selectedImageIndex}
           isOpen={selectedImageIndex !== null}
           onClose={() => setSelectedImageIndex(null)}
