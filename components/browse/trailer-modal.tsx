@@ -189,7 +189,6 @@ export default function TrailerModal({
             </div>
           ) : currentVideo && isOpen ? (
             <GalleryVideoFrame
-              playerId="w2w-trailer-player"
               videoKey={currentVideo.key}
               muted={false}
               title={`${title} - ${currentVideo.name}`}

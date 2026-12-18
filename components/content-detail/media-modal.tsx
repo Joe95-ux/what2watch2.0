@@ -223,7 +223,6 @@ export default function MediaModal({
         <div className="relative min-h-0 w-full bg-black">
           {currentItem.type === "video" ? (
             <GalleryVideoFrame
-              playerId="w2w-media-player"
               videoKey={currentItem.data.key}
               muted
               title={currentItem.data.name || title}
