@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   AutoplayToggle,
+  GalleryVideoFrame,
   useGalleryAutoplay,
-  useYouTubeGalleryPlayer,
 } from "@/components/content-detail/gallery-autoplay";
 
 interface TrailerModalProps {
@@ -38,7 +38,6 @@ export default function TrailerModal({
   initialVideoId,
 }: TrailerModalProps) {
   const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
-  const [playerSession, setPlayerSession] = useState(0);
   const [autoplay, setAutoplay] = useGalleryAutoplay(isOpen);
   const appliedSelection = useRef<string | null>(null);
 
@@ -60,7 +59,6 @@ export default function TrailerModal({
   useEffect(() => {
     if (!isOpen) {
       appliedSelection.current = null;
-      setPlayerSession(0);
       return;
     }
 
@@ -69,7 +67,6 @@ export default function TrailerModal({
     const selection = initialVideoId ?? video?.id ?? "__default__";
     if (appliedSelection.current === selection) return;
     appliedSelection.current = selection;
-    setPlayerSession((session) => session + 1);
 
     if (initialVideoId) {
       const initialIndex = youtubeVideos.findIndex((v) => v.id === initialVideoId);
@@ -147,14 +144,6 @@ export default function TrailerModal({
     onClose();
   };
 
-  const playerRef = useYouTubeGalleryPlayer({
-    active: isOpen && !isLoading && playerSession > 0 && !!currentVideo?.key,
-    videoKey: currentVideo?.key ?? null,
-    muted: false,
-    enabled: autoplay && hasMultipleVideos,
-    onEnded: advanceToNextVideo,
-  });
-
   return (
     <Dialog open={isOpen} onOpenChange={handleClose}>
       <DialogContent
@@ -199,9 +188,13 @@ export default function TrailerModal({
               <p className="text-white/80 text-sm">Loading trailers...</p>
             </div>
           ) : currentVideo && isOpen ? (
-            <div
-              ref={playerRef}
-              className="h-full w-full [&_iframe]:!h-full [&_iframe]:!w-full"
+            <GalleryVideoFrame
+              playerId="w2w-trailer-player"
+              videoKey={currentVideo.key}
+              muted={false}
+              title={`${title} - ${currentVideo.name}`}
+              enabled={autoplay && hasMultipleVideos}
+              onEnded={advanceToNextVideo}
             />
           ) : (
             <div className="flex flex-col items-center gap-4 px-6 text-center">

@@ -10,8 +10,8 @@ import Image from "next/image";
 import {
   AutoplayToggle,
   GALLERY_AUTOPLAY_MS,
+  GalleryVideoFrame,
   useGalleryAutoplay,
-  useYouTubeGalleryPlayer,
 } from "@/components/content-detail/gallery-autoplay";
 
 type MediaItem = 
@@ -67,14 +67,6 @@ export default function MediaModal({
     if (items.length < 2) return;
     setCurrentIndex((index) => (index + 1) % items.length);
   }, [items.length]);
-
-  const playerRef = useYouTubeGalleryPlayer({
-    active: isOpen && currentItem?.type === "video",
-    videoKey: currentItem?.type === "video" ? currentItem.data.key : null,
-    muted: true,
-    enabled: autoplay && hasMultiple,
-    onEnded: advanceAutoplay,
-  });
 
   useEffect(() => {
     if (!isOpen || !autoplay || !hasMultiple || currentItem?.type !== "image") return;
@@ -152,7 +144,7 @@ export default function MediaModal({
         ) : (
           <div className="absolute top-4 right-4 z-50 flex items-center gap-3">
             {hasMultiple ? (
-              <div className="flex h-14 items-center rounded-full bg-black/60 px-3.5 backdrop-blur-md">
+              <div className="flex h-8 items-center rounded-full bg-black/60 px-2.5 backdrop-blur-md">
                 <AutoplayToggle checked={autoplay} onCheckedChange={setAutoplay} />
               </div>
             ) : null}
@@ -213,9 +205,13 @@ export default function MediaModal({
         {/* Media Content */}
         <div className="relative min-h-0 w-full bg-black">
           {currentItem.type === "video" ? (
-            <div
-              ref={playerRef}
-              className="h-full w-full [&_iframe]:!h-full [&_iframe]:!w-full"
+            <GalleryVideoFrame
+              playerId="w2w-media-player"
+              videoKey={currentItem.data.key}
+              muted
+              title={currentItem.data.name || title}
+              enabled={autoplay && hasMultiple}
+              onEnded={advanceAutoplay}
             />
           ) : (
             <div className="relative w-full h-full flex items-center justify-center p-4">
