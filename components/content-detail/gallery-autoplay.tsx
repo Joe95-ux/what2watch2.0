@@ -122,18 +122,13 @@ function postToPlayer(iframe: HTMLIFrameElement | null, payload: unknown) {
 function armYouTubeEmbed(iframe: HTMLIFrameElement | null) {
   if (!iframe?.id) return;
   const id = iframe.id;
+  // Listen only. A playVideo command here takes over the embed and hides
+  // YouTube's own play button before the clip has started.
   postToPlayer(iframe, { event: "listening", id, channel: "widget" });
   postToPlayer(iframe, {
     event: "command",
     func: "addEventListener",
     args: ["onStateChange"],
-    id,
-    channel: "widget",
-  });
-  postToPlayer(iframe, {
-    event: "command",
-    func: "playVideo",
-    args: [],
     id,
     channel: "widget",
   });
@@ -155,18 +150,28 @@ function readPlayerUpdate(event: MessageEvent, iframe: HTMLIFrameElement | null)
 
   const message = data as { event?: string; info?: unknown };
   const info = message.info;
+  let state: number | null = null;
+  let currentTime = 0;
 
   if (message.event === "onStateChange") {
-    const state = typeof info === "number" ? info : typeof info === "string" ? Number(info) : NaN;
-    return Number.isFinite(state) ? state : null;
+    const raw =
+      typeof info === "number"
+        ? info
+        : typeof info === "string"
+          ? Number(info)
+          : info && typeof info === "object"
+            ? Number((info as { playerState?: unknown }).playerState)
+            : NaN;
+    state = Number.isFinite(raw) ? raw : null;
+  } else if (message.event === "infoDelivery" && info && typeof info === "object") {
+    const record = info as { playerState?: unknown; currentTime?: unknown };
+    state = typeof record.playerState === "number" ? record.playerState : null;
+    currentTime = typeof record.currentTime === "number" ? record.currentTime : 0;
+  } else {
+    return null;
   }
 
-  if (message.event === "infoDelivery" && info && typeof info === "object") {
-    const playerState = (info as { playerState?: unknown }).playerState;
-    return typeof playerState === "number" ? playerState : null;
-  }
-
-  return null;
+  return { state, currentTime };
 }
 
 export function GalleryVideoFrame({
@@ -186,30 +191,42 @@ export function GalleryVideoFrame({
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const enabledRef = useRef(enabled);
   const onEndedRef = useRef(onEnded);
-  const loadedAtRef = useRef(0);
   const playedRef = useRef(false);
   const advancedRef = useRef(false);
+  const shownKeyRef = useRef(videoKey);
+  const armTimersRef = useRef<number[]>([]);
+  const [frameSrc, setFrameSrc] = useState(() => buildEmbedUrl(videoKey, muted));
   enabledRef.current = enabled;
   onEndedRef.current = onEnded;
 
+  const clearArmTimers = () => {
+    armTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    armTimersRef.current = [];
+  };
+
+  // Swap the embed URL for the next clip. loadVideoById drops the end
+  // listener, which is why autoplay only advanced some of the time.
   useEffect(() => {
-    loadedAtRef.current = Date.now();
-    playedRef.current = false;
-    advancedRef.current = false;
-  }, [videoKey]);
+    if (shownKeyRef.current === videoKey) return;
+    shownKeyRef.current = videoKey;
+    setFrameSrc(buildEmbedUrl(videoKey, muted));
+  }, [muted, videoKey]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      const state = readPlayerUpdate(event, iframeRef.current);
-      if (state === YOUTUBE_PLAYING) {
+      const update = readPlayerUpdate(event, iframeRef.current);
+      if (!update) return;
+      if (update.state === YOUTUBE_PLAYING || update.currentTime > 0.5) {
         playedRef.current = true;
+      }
+      if (
+        update.state !== YOUTUBE_ENDED ||
+        !playedRef.current ||
+        !enabledRef.current ||
+        advancedRef.current
+      ) {
         return;
       }
-      if (state !== YOUTUBE_ENDED || !enabledRef.current || advancedRef.current) return;
-      const elapsed = Date.now() - loadedAtRef.current;
-      // Ignore the startup "ended" pulse. A real finish either follows playback
-      // or arrives well after the embed has loaded.
-      if (!playedRef.current && elapsed < 1500) return;
       advancedRef.current = true;
       onEndedRef.current();
     };
@@ -218,22 +235,25 @@ export function GalleryVideoFrame({
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
+  useEffect(() => clearArmTimers, []);
+
   return (
     <iframe
-      key={videoKey}
       id={playerDomId}
       ref={iframeRef}
-      src={buildEmbedUrl(videoKey, muted)}
+      src={frameSrc}
       title={title}
       className="absolute inset-0 h-full w-full"
-      allow="autoplay; encrypted-media; gyroscope; picture-in-picture"
+      allow="autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+      referrerPolicy="strict-origin-when-cross-origin"
       allowFullScreen
       onLoad={() => {
-        loadedAtRef.current = Date.now();
+        clearArmTimers();
+        playedRef.current = false;
+        advancedRef.current = false;
         const arm = () => armYouTubeEmbed(iframeRef.current);
         arm();
-        window.setTimeout(arm, 300);
-        window.setTimeout(arm, 1000);
+        armTimersRef.current.push(window.setTimeout(arm, 400));
       }}
     />
   );
