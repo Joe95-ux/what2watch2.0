@@ -81,15 +81,15 @@ export function AutoplayToggle({
           onCheckedChange(!checked);
         }}
         className={cn(
-          "relative h-[22px] w-[40px] shrink-0 cursor-pointer rounded-full p-0 transition-colors duration-200 ease-out focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none",
-          checked ? "bg-primary" : "bg-[#3A3A3C]"
+          "relative h-[24px] w-[52px] shrink-0 cursor-pointer rounded-full p-0 transition-colors duration-200 ease-out focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none",
+          checked ? "bg-[#34C759]" : "bg-[#3A3A3C]"
         )}
       >
         <span
           aria-hidden
           className={cn(
-            "pointer-events-none absolute top-[2px] left-[2px] h-[18px] w-[26px] rounded-full bg-white shadow-[0_1px_1px_rgba(0,0,0,0.12),0_1px_3px_rgba(0,0,0,0.16)] transition-transform duration-200 ease-out",
-            checked ? "translate-x-[10px]" : "translate-x-0"
+            "pointer-events-none absolute top-[2px] left-[2px] h-[20px] w-[32px] rounded-full bg-white shadow-[0_1px_1px_rgba(0,0,0,0.12),0_1px_3px_rgba(0,0,0,0.16)] transition-transform duration-200 ease-out",
+            checked ? "translate-x-[16px]" : "translate-x-0"
           )}
         />
       </button>
