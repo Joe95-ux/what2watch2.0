@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Image from "next/image";
 import { Star, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { TMDBReview } from "@/hooks/use-reviews";
 import { formatDistanceToNow } from "date-fns";
+import { processTmdbReview } from "@/lib/tmdb-review-content";
 
 interface TMDBReviewCardProps {
   review: TMDBReview;
@@ -31,10 +32,8 @@ export default function TMDBReviewCard({
     : null;
 
   const MAX_REVIEW_LENGTH = 500;
-  const shouldTruncate = review.content.length > MAX_REVIEW_LENGTH && !isExpanded;
-  const displayContent = shouldTruncate
-    ? review.content.slice(0, MAX_REVIEW_LENGTH).trim() + "..."
-    : review.content;
+  const processed = useMemo(() => processTmdbReview(review.content), [review.content]);
+  const shouldTruncate = processed.text.length > MAX_REVIEW_LENGTH && !isExpanded;
 
   return (
     <div className="bg-card border border-border rounded-lg p-6 hover:shadow-md transition-shadow">
@@ -104,13 +103,14 @@ export default function TMDBReviewCard({
       </div>
 
       <div className="mb-4">
-        <p className={cn(
-          "text-muted-foreground whitespace-pre-wrap",
-          shouldTruncate && "line-clamp-4"
-        )}>
-          {displayContent}
-        </p>
-        {review.content.length > MAX_REVIEW_LENGTH && (
+        <div
+          className={cn(
+            "text-muted-foreground [&_a]:underline [&_a]:underline-offset-2 [&_b]:font-semibold [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_em]:italic [&_i]:italic [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mb-3 [&_p:last-child]:mb-0 [&_strong]:font-semibold [&_ul]:list-disc [&_ul]:pl-5",
+            shouldTruncate && "max-h-28 overflow-hidden"
+          )}
+          dangerouslySetInnerHTML={{ __html: processed.html }}
+        />
+        {processed.text.length > MAX_REVIEW_LENGTH && (
           <Button
             variant="ghost"
             size="sm"
