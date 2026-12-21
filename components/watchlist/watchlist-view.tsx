@@ -725,13 +725,12 @@ export default function WatchlistView({
                 sizes="100vw"
                 unoptimized
               />
-              {/* Dark overlay - blends with dark theme and stays dark in light theme */}
               <div className={cn(
-                "absolute inset-0 bg-black/60",
+                "absolute inset-0 bg-background/30",
                 isInListsPage && "rounded-lg"
               )} />
               <div className={cn(
-                "absolute inset-0 bg-gradient-to-t from-black/80 via-black/60 to-transparent",
+                "absolute inset-0 bg-gradient-to-t from-background via-background/55 to-transparent",
                 isInListsPage && "rounded-lg"
               )} />
             </>

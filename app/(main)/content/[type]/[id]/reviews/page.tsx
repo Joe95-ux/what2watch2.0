@@ -287,12 +287,12 @@ export default function ReviewsPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="-mt-[65px] border-b border-white/10 bg-zinc-950 text-zinc-50 dark:bg-black pt-20 sm:pt-34 pb-6 sm:pb-8 lg:pb-15">
+      <header className="-mt-[65px] border-b border-border bg-background pt-20 sm:pt-34 pb-6 sm:pb-8 lg:pb-15">
         <div className="max-w-[92rem] mx-auto px-4 sm:px-6 lg:px-8">
           <Button
             variant="ghost"
             onClick={() => router.back()}
-            className="mb-3 sm:mb-5 -ml-2 h-9 text-zinc-300 hover:text-white hover:bg-white/10 cursor-pointer"
+            className="mb-3 sm:mb-5 -ml-2 h-9 cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back
@@ -300,14 +300,14 @@ export default function ReviewsPage() {
           <div className="flex items-start gap-3 sm:gap-4 min-w-0">
               {isDetailsLoading ? (
                 <Skeleton
-                  className="h-24 w-16 shrink-0 rounded-md border border-white/10 bg-zinc-800/50 sm:h-36 sm:w-24"
+                  className="h-24 w-16 shrink-0 rounded-md sm:h-36 sm:w-24"
                   aria-hidden
                 />
               ) : posterPath ? (
                 <div className="relative w-16 h-24 sm:w-24 sm:h-36 flex-shrink-0 overflow-visible">
                   <Link
                     href={detailUrl}
-                    className="absolute inset-0 block cursor-pointer rounded-md overflow-hidden bg-zinc-800/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                    className="absolute inset-0 block cursor-pointer rounded-md overflow-hidden bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <Image
                       src={getPosterUrl(posterPath, "w300")}
@@ -359,32 +359,32 @@ export default function ReviewsPage() {
                 {isDetailsLoading ? (
                   <div className="space-y-0" aria-busy="true" aria-label="Loading title and details">
                     <div className="space-y-2">
-                      <Skeleton className="h-8 max-w-[min(20rem,100%)] rounded-md border-0 bg-zinc-800/50 sm:h-10 sm:max-w-[min(28rem,100%)]" />
-                      <Skeleton className="hidden h-7 max-w-[min(14rem,85%)] rounded-md border-0 bg-zinc-800/50 sm:block" />
+                      <Skeleton className="h-8 max-w-[min(20rem,100%)] rounded-md border-0 sm:h-10 sm:max-w-[min(28rem,100%)]" />
+                      <Skeleton className="hidden h-7 max-w-[min(14rem,85%)] rounded-md border-0 sm:block" />
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <Skeleton className="h-4 w-28 rounded-md border-0 bg-zinc-800/50" />
-                      <Skeleton className="h-4 w-10 rounded-md border-0 bg-zinc-800/50" />
-                      <Skeleton className="h-4 w-24 rounded-md border-0 bg-zinc-800/50" />
+                      <Skeleton className="h-4 w-28 rounded-md border-0" />
+                      <Skeleton className="h-4 w-10 rounded-md border-0" />
+                      <Skeleton className="h-4 w-24 rounded-md border-0" />
                     </div>
-                    <Skeleton className="mt-2 h-4 w-44 rounded-md border-0 bg-zinc-800/50 sm:w-52" />
+                    <Skeleton className="mt-2 h-4 w-44 rounded-md border-0 sm:w-52" />
                   </div>
                 ) : (
                   <>
                     <Link
                       href={detailUrl}
-                      className="group block min-w-0 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                      className="group block min-w-0 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-zinc-50 line-clamp-2 group-hover:underline underline-offset-2">
+                      <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-foreground line-clamp-2 group-hover:underline underline-offset-2">
                         {filmTitle}
                       </h1>
                     </Link>
-                    <div className="mt-2 flex items-center gap-2 flex-wrap text-xs sm:text-sm text-zinc-300">
+                    <div className="mt-2 flex items-center gap-2 flex-wrap text-xs sm:text-sm text-muted-foreground">
                       {displayHeaderRating && displayHeaderRating > 0 ? (
                         <>
                           <span className="inline-flex items-center gap-1.5">
                             <IMDBBadge size={20} />
-                            <span className="font-medium text-zinc-100">
+                            <span className="font-medium text-foreground">
                               {displayHeaderRating.toFixed(1)}
                             </span>
                           </span>
@@ -399,7 +399,7 @@ export default function ReviewsPage() {
                         </>
                       ) : null}
                     </div>
-                    <p className="mt-2 text-xs sm:text-sm text-zinc-400">
+                    <p className="mt-2 text-xs sm:text-sm text-muted-foreground">
                       Reviews ({userPagination.total + tmdbPagination.total})
                     </p>
                   </>
