@@ -708,7 +708,7 @@ export default function WatchlistView({
       <div className="min-h-screen bg-background">
         {/* Banner Section */}
         <div className={cn(
-          "relative h-[30vh] min-h-[200px] max-h-[300px] sm:h-[40vh] sm:min-h-[250px] md:h-[50vh] md:min-h-[300px] overflow-hidden z-0",
+          "relative h-[30vh] min-h-[200px] max-h-[300px] sm:h-[40vh] sm:min-h-[250px] md:h-[50vh] md:min-h-[300px] overflow-hidden z-0 bg-[rgb(1,10,15)]",
           !isInListsPage && "-mt-[65px]",
           isInListsPage && "rounded-lg mb-6"
         )}>
@@ -726,11 +726,14 @@ export default function WatchlistView({
                 unoptimized
               />
               <div className={cn(
-                "absolute inset-0 bg-background/30",
+                "absolute inset-0 bg-[rgb(1,10,15)]/45",
                 isInListsPage && "rounded-lg"
               )} />
+              {!isInListsPage ? (
+                <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-[rgb(1,10,15)] to-transparent" />
+              ) : null}
               <div className={cn(
-                "absolute inset-0 bg-gradient-to-t from-background via-background/55 to-transparent",
+                "absolute inset-x-0 bottom-0 h-[48%] bg-gradient-to-t from-background via-background/75 to-transparent",
                 isInListsPage && "rounded-lg"
               )} />
             </>
