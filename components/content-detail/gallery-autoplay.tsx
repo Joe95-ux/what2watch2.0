@@ -55,10 +55,12 @@ export function AutoplayToggle({
   checked,
   onCheckedChange,
   className,
+  compact = false,
 }: {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   className?: string;
+  compact?: boolean;
 }) {
   const labelId = useId();
 
@@ -66,7 +68,10 @@ export function AutoplayToggle({
     <div className={cn("flex shrink-0 items-center gap-1.5", className)}>
       <span
         id={labelId}
-        className="!text-[11px] !leading-none font-medium whitespace-nowrap text-white/80"
+        className={cn(
+          "!text-[11px] !leading-none font-medium whitespace-nowrap text-white/80",
+          compact && "sr-only"
+        )}
       >
         Autoplay
       </span>

@@ -6,6 +6,7 @@ import { TMDBVideo } from "@/lib/tmdb";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useIsMobile } from "@/hooks/use-mobile";
 import {
   AutoplayToggle,
   GalleryVideoFrame,
@@ -39,6 +40,7 @@ export default function TrailerModal({
 }: TrailerModalProps) {
   const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
   const [autoplay, setAutoplay] = useGalleryAutoplay(isOpen);
+  const isMobile = useIsMobile();
   const appliedSelection = useRef<string | null>(null);
 
   // Filter to only YouTube videos - memoized to prevent unnecessary re-renders
@@ -148,7 +150,12 @@ export default function TrailerModal({
     <Dialog open={isOpen} onOpenChange={handleClose}>
       <DialogContent
         showCloseButton={false}
-        className="grid grid-rows-[auto_minmax(0,1fr)_auto] !max-w-[90vw] !w-full !h-[60vh] !max-h-[60vh] md:!h-[90vh] md:!max-h-[90vh] !top-1/2 !left-1/2 !-translate-x-1/2 !-translate-y-1/2 overflow-hidden p-0 gap-0 bg-black !border-gray-800 dark:!border-gray-800"
+        className={cn(
+          "grid grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden p-0 gap-0 bg-black !border-gray-800 dark:!border-gray-800",
+          isMobile
+            ? "!fixed !inset-0 !top-0 !left-0 !h-[100dvh] !max-h-[100dvh] !w-screen !max-w-none !translate-x-0 !translate-y-0 rounded-none border-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+            : "!max-w-[90vw] !w-full !h-[90vh] !max-h-[90vh] !top-1/2 !left-1/2 !-translate-x-1/2 !-translate-y-1/2"
+        )}
       >
         {/* Accessibility: Hidden title and description for screen readers */}
         <DialogTitle className="sr-only">{modalTitle}</DialogTitle>
@@ -156,7 +163,7 @@ export default function TrailerModal({
           {descriptionText}
         </DialogDescription>
         
-        <div className="flex min-h-12 items-center justify-between gap-3 border-b border-gray-800 px-4 text-white">
+        <div className="flex min-h-12 items-center justify-between gap-2 border-b border-gray-800 px-3 text-white sm:gap-3 sm:px-4">
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">{currentVideo?.name ?? `${title} trailers`}</p>
             {hasMultipleVideos && !isLoading ? (
@@ -165,9 +172,9 @@ export default function TrailerModal({
               </p>
             ) : null}
           </div>
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             {hasMultipleVideos && !isLoading ? (
-              <AutoplayToggle checked={autoplay} onCheckedChange={setAutoplay} />
+              <AutoplayToggle checked={autoplay} onCheckedChange={setAutoplay} compact={isMobile} />
             ) : null}
             <button
               type="button"
@@ -181,7 +188,7 @@ export default function TrailerModal({
         </div>
 
         {/* Video Player / States */}
-        <div className="relative min-h-0 w-full bg-black">
+        <div className="relative flex min-h-0 w-full items-center justify-center bg-black">
           {isLoading ? (
             <div className="flex flex-col items-center gap-4">
               <Loader2 className="h-10 w-10 animate-spin text-white" />
@@ -223,7 +230,7 @@ export default function TrailerModal({
           )}
         </div>
         {!isLoading && hasVideos ? (
-          <div className="grid h-12 grid-cols-3 items-center border-t border-gray-800 px-4">
+          <div className="grid h-12 grid-cols-3 items-center border-t border-gray-800 px-2 sm:px-4">
             <Button
               variant="ghost"
               size="sm"
@@ -236,8 +243,8 @@ export default function TrailerModal({
               )}
               aria-label="Previous video"
             >
-              <ChevronLeft className="mr-1 size-4" />
-              Previous
+              <ChevronLeft className="size-4 sm:mr-1" />
+              <span className={cn(isMobile && "sr-only")}>Previous</span>
             </Button>
             <p className="justify-self-center text-xs text-white/70">
               {currentVideoIndex + 1} / {Math.max(1, youtubeVideos.length)}
@@ -254,8 +261,8 @@ export default function TrailerModal({
               )}
               aria-label="Next video"
             >
-              Next
-              <ChevronRight className="ml-1 size-4" />
+              <span className={cn(isMobile && "sr-only")}>Next</span>
+              <ChevronRight className="size-4 sm:ml-1" />
             </Button>
           </div>
         ) : null}

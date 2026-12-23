@@ -6,6 +6,7 @@ import { TMDBVideo, getImageUrl } from "@/lib/tmdb";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useIsMobile } from "@/hooks/use-mobile";
 import Image from "next/image";
 import {
   AutoplayToggle,
@@ -48,6 +49,7 @@ export default function MediaModal({
   const [groupId, setGroupId] = useState(initialGroupId || fallbackGroupId);
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [autoplay, setAutoplay] = useGalleryAutoplay(isOpen);
+  const isMobile = useIsMobile();
   const openedRef = useRef(false);
 
   const openGroupId =
@@ -142,8 +144,11 @@ export default function MediaModal({
       <DialogContent
         showCloseButton={false}
         className={cn(
-          "grid !max-w-[90vw] !w-full !h-[90vh] !max-h-[90vh] !top-1/2 !left-1/2 !-translate-x-1/2 !-translate-y-1/2 overflow-hidden p-0 gap-0 bg-black !border-gray-800 dark:!border-gray-800",
-          currentItem.type === "video"
+          "grid overflow-hidden p-0 gap-0 bg-black !border-gray-800 dark:!border-gray-800",
+          isMobile
+            ? "!fixed !inset-0 !top-0 !left-0 !h-[100dvh] !max-h-[100dvh] !w-screen !max-w-none !translate-x-0 !translate-y-0 rounded-none border-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+            : "!max-w-[90vw] !w-full !h-[90vh] !max-h-[90vh] !top-1/2 !left-1/2 !-translate-x-1/2 !-translate-y-1/2",
+          currentItem.type === "video" || (isMobile && hasMultiple)
             ? "grid-rows-[auto_minmax(0,1fr)_auto]"
             : "grid-rows-[auto_minmax(0,1fr)]"
         )}
@@ -151,7 +156,7 @@ export default function MediaModal({
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         {currentItem.type === "video" ? (
-          <div className="flex min-h-12 items-center justify-between gap-3 border-b border-gray-800 px-4 text-white">
+          <div className="flex min-h-12 items-center justify-between gap-2 border-b border-gray-800 px-3 text-white sm:gap-3 sm:px-4">
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{currentItem.data.name || title}</p>
               {hasMultiple ? (
@@ -160,9 +165,9 @@ export default function MediaModal({
                 </p>
               ) : null}
             </div>
-            <div className="flex shrink-0 items-center gap-3">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
               {hasMultiple ? (
-                <AutoplayToggle checked={autoplay} onCheckedChange={setAutoplay} />
+                <AutoplayToggle checked={autoplay} onCheckedChange={setAutoplay} compact={isMobile} />
               ) : null}
               <button
                 type="button"
@@ -175,47 +180,56 @@ export default function MediaModal({
             </div>
           </div>
         ) : (
-          <div className="flex h-12 items-center gap-3 border-b border-white/10 bg-black px-3 text-white">
-            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-              {availableGroups.length > 1 ? (
-                availableGroups.map((group) => {
-                  const selected = group.id === activeGroup?.id;
-                  return (
-                    <button
-                      key={group.id}
-                      type="button"
-                      onClick={() => selectGroup(group.id)}
-                      className={cn(
-                        "shrink-0 cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors",
-                        selected
-                          ? "bg-white text-black"
-                          : "text-white/70 hover:bg-white/10 hover:text-white"
-                      )}
-                    >
-                      {group.label}
-                    </button>
-                  );
-                })
-              ) : (
-                <p className="truncate text-sm font-medium">{title}</p>
-              )}
-            </div>
-            <div className="flex shrink-0 items-center gap-3">
-              <span className="text-xs text-white/60 tabular-nums">
-                {currentIndex + 1} / {viewItems.length}
-              </span>
-              {hasMultiple ? (
-                <AutoplayToggle checked={autoplay} onCheckedChange={setAutoplay} />
+          <div className="border-b border-white/10 bg-black text-white">
+            <div className="flex h-12 items-center gap-2 px-3">
+              <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+                {availableGroups.length > 1 ? (
+                  availableGroups.map((group) => {
+                    const selected = group.id === activeGroup?.id;
+                    return (
+                      <button
+                        key={group.id}
+                        type="button"
+                        onClick={() => selectGroup(group.id)}
+                        className={cn(
+                          "shrink-0 cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors",
+                          selected
+                            ? "bg-white text-black"
+                            : "text-white/70 hover:bg-white/10 hover:text-white"
+                        )}
+                      >
+                        {group.label}
+                      </button>
+                    );
+                  })
+                ) : (
+                  <p className="truncate text-sm font-medium">{title}</p>
+                )}
+              </div>
+              {!isMobile ? (
+                <div className="flex shrink-0 items-center gap-3">
+                  <span className="text-xs text-white/60 tabular-nums">
+                    {currentIndex + 1} / {viewItems.length}
+                  </span>
+                  {hasMultiple ? (
+                    <AutoplayToggle checked={autoplay} onCheckedChange={setAutoplay} />
+                  ) : null}
+                </div>
               ) : null}
               <button
                 type="button"
                 onClick={onClose}
-                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/10"
+                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/10"
                 aria-label="Close"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
+            {isMobile && hasMultiple ? (
+              <div className="flex h-10 items-center justify-end px-3">
+                <AutoplayToggle checked={autoplay} onCheckedChange={setAutoplay} compact />
+              </div>
+            ) : null}
           </div>
         )}
 
@@ -231,7 +245,7 @@ export default function MediaModal({
             />
           ) : (
             <div className="relative h-full w-full">
-              <div className="absolute inset-x-4 top-0 bottom-0">
+              <div className={cn("absolute top-0 bottom-0", isMobile ? "inset-x-0" : "inset-x-4")}>
                 <Image
                   src={getImageUrl(currentItem.data.file_path, "original")}
                   alt={`${title} - Image ${currentIndex + 1}`}
@@ -241,7 +255,7 @@ export default function MediaModal({
                   priority
                 />
               </div>
-              {hasMultiple ? (
+              {hasMultiple && !isMobile ? (
                 <>
                   <Button
                     variant="ghost"
@@ -276,8 +290,8 @@ export default function MediaModal({
             </div>
           )}
         </div>
-        {currentItem.type === "video" ? (
-          <div className="grid h-12 grid-cols-3 items-center border-t border-gray-800 px-4">
+        {currentItem.type === "video" || (isMobile && currentItem.type === "image" && hasMultiple) ? (
+          <div className="grid h-12 grid-cols-3 items-center border-t border-gray-800 px-2 sm:px-4">
             <Button
               variant="ghost"
               size="sm"
@@ -290,10 +304,10 @@ export default function MediaModal({
               )}
               aria-label="Previous"
             >
-              <ChevronLeft className="mr-1 size-4" />
-              Previous
+              <ChevronLeft className="size-4 sm:mr-1" />
+              <span className={cn(isMobile && "sr-only")}>Previous</span>
             </Button>
-            <span className="text-xs text-white/70">
+            <span className="justify-self-center text-xs text-white/70">
               {currentIndex + 1} / {viewItems.length}
             </span>
             <Button
@@ -308,8 +322,8 @@ export default function MediaModal({
               )}
               aria-label="Next"
             >
-              Next
-              <ChevronRight className="ml-1 size-4" />
+              <span className={cn(isMobile && "sr-only")}>Next</span>
+              <ChevronRight className="size-4 sm:ml-1" />
             </Button>
           </div>
         ) : null}
