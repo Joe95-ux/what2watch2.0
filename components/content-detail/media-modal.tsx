@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useMobileViewportFrame } from "@/hooks/use-mobile-viewport-frame";
 import Image from "next/image";
 import {
   AutoplayToggle,
@@ -50,6 +51,7 @@ export default function MediaModal({
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [autoplay, setAutoplay] = useGalleryAutoplay(isOpen);
   const isMobile = useIsMobile();
+  const mobileFrame = useMobileViewportFrame(isOpen && isMobile);
   const openedRef = useRef(false);
 
   const openGroupId =
@@ -146,13 +148,22 @@ export default function MediaModal({
         className={cn(
           "grid overflow-hidden p-0 gap-0 bg-black !border-gray-800 dark:!border-gray-800",
           isMobile
-            ? "!fixed !inset-0 !top-0 !left-0 !h-[100dvh] !max-h-[100dvh] !w-screen !max-w-none !translate-x-0 !translate-y-0 rounded-none border-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+            ? "!fixed !inset-x-0 !left-0 !bottom-auto !w-screen !max-w-none !translate-x-0 !translate-y-0 rounded-none border-0 pt-[env(safe-area-inset-top)]"
             : "!max-w-[90vw] !w-full !h-[90vh] !max-h-[90vh] !top-1/2 !left-1/2 !-translate-x-1/2 !-translate-y-1/2",
           currentItem.type === "video" || (isMobile && hasMultiple)
             ? "grid-rows-[auto_minmax(0,1fr)_auto]"
             : "grid-rows-[auto_minmax(0,1fr)]"
         )}
         aria-describedby={undefined}
+        style={
+          isMobile
+            ? {
+                top: mobileFrame?.top ?? 0,
+                height: mobileFrame?.height ?? "100dvh",
+                maxHeight: mobileFrame?.height ?? "100dvh",
+              }
+            : undefined
+        }
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         {currentItem.type === "video" ? (

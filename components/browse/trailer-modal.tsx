@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useMobileViewportFrame } from "@/hooks/use-mobile-viewport-frame";
 import {
   AutoplayToggle,
   GalleryVideoFrame,
@@ -41,6 +42,7 @@ export default function TrailerModal({
   const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
   const [autoplay, setAutoplay] = useGalleryAutoplay(isOpen);
   const isMobile = useIsMobile();
+  const mobileFrame = useMobileViewportFrame(isOpen && isMobile);
   const appliedSelection = useRef<string | null>(null);
 
   // Filter to only YouTube videos - memoized to prevent unnecessary re-renders
@@ -153,9 +155,18 @@ export default function TrailerModal({
         className={cn(
           "grid grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden p-0 gap-0 bg-black !border-gray-800 dark:!border-gray-800",
           isMobile
-            ? "!fixed !inset-0 !top-0 !left-0 !h-[100dvh] !max-h-[100dvh] !w-screen !max-w-none !translate-x-0 !translate-y-0 rounded-none border-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+            ? "!fixed !inset-x-0 !left-0 !bottom-auto !w-screen !max-w-none !translate-x-0 !translate-y-0 rounded-none border-0 pt-[env(safe-area-inset-top)]"
             : "!max-w-[90vw] !w-full !h-[90vh] !max-h-[90vh] !top-1/2 !left-1/2 !-translate-x-1/2 !-translate-y-1/2"
         )}
+        style={
+          isMobile
+            ? {
+                top: mobileFrame?.top ?? 0,
+                height: mobileFrame?.height ?? "100dvh",
+                maxHeight: mobileFrame?.height ?? "100dvh",
+              }
+            : undefined
+        }
       >
         {/* Accessibility: Hidden title and description for screen readers */}
         <DialogTitle className="sr-only">{modalTitle}</DialogTitle>
