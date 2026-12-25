@@ -182,8 +182,26 @@ model User {
   linkPage    LinkPage?
   linkPageDailyStats LinkPageDailyStat[]
   linkPagePeakNotifications LinkPagePeakNotification[]
+  titleArtworkPreferences TitleArtworkPreference[]
 
   @@map("users")
+}
+
+// Per-user poster/backdrop choice for a title. Admin rollout first.
+model TitleArtworkPreference {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId       String   @db.ObjectId
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tmdbId       Int
+  mediaType    String
+  posterPath   String?
+  backdropPath String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([userId, tmdbId, mediaType])
+  @@index([userId])
+  @@map("title_artwork_preferences")
 }
 
 // Link-in-bio page (one per user): theme, bio, and optional custom share preview (OG)

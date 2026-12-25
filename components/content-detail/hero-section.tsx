@@ -29,6 +29,10 @@ import { mergeMovieChatPersist, readMovieChatPersist } from "@/lib/movie-chat-pe
 import { useWatchingMutation } from "@/hooks/use-watching";
 import type { WatchingTitlePresenceResponse } from "@/lib/watching-types";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { useCurrentUser } from "@/hooks/use-current-user";
+import { useTitleArtwork } from "@/hooks/use-title-artwork";
+import { canCustomizeTitleArtwork } from "@/lib/title-artwork";
+import { TitleArtworkPicker } from "./title-artwork-picker";
 
 interface DetailsType {
   release_date?: string;
@@ -118,8 +122,35 @@ export default function HeroSection({
   }, [isSignedIn, promptSignIn, toggleWatchlist, item, type]);
 
   const title = type === "movie" ? (item as TMDBMovie).title : (item as TMDBSeries).name;
-  const posterPath = item.poster_path || item.backdrop_path;
-  const backdropPath = item.backdrop_path || item.poster_path;
+  const { data: currentUser } = useCurrentUser();
+  const canEditArtwork = canCustomizeTitleArtwork(currentUser);
+  const { data: savedArtwork, saveArtwork, isSaving } = useTitleArtwork(item.id, type, canEditArtwork);
+  const defaultPosterPath = item.poster_path || item.backdrop_path;
+  const defaultBackdropPath = item.backdrop_path || item.poster_path;
+  const posterPath = savedArtwork?.posterPath || defaultPosterPath;
+  const backdropPath = savedArtwork?.backdropPath || defaultBackdropPath;
+  const posterChoices = (details?.images?.posters ?? [])
+    .map((image) => image.file_path)
+    .filter(Boolean);
+  const backdropChoices = (details?.images?.backdrops ?? [])
+    .map((image) => image.file_path)
+    .filter(Boolean);
+
+  const savePoster = async (path: string | null) => {
+    try {
+      await saveArtwork({ posterPath: path });
+    } catch {
+      toast.error("Could not save poster");
+    }
+  };
+
+  const saveBackdrop = async (path: string | null) => {
+    try {
+      await saveArtwork({ backdropPath: path });
+    } catch {
+      toast.error("Could not save backdrop");
+    }
+  };
 
   const videoCount = videosData?.results?.length ?? 0;
   const photoCount =
@@ -564,7 +595,7 @@ export default function HeroSection({
 
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-[260px_minmax(0,1fr)_200px]">
           {/* Poster Column */}
-          <div className="relative hidden lg:block rounded-lg rounded-tl-none bg-muted/20 overflow-hidden aspect-[2/3] border border-white/10">
+          <div className="group relative hidden lg:block rounded-lg rounded-tl-none bg-muted/20 overflow-hidden aspect-[2/3] border border-white/10">
             {posterPath ? (
               <Image
                 src={getPosterUrl(posterPath, "w500")}
@@ -611,10 +642,20 @@ export default function HeroSection({
                 )}
               </div>
             </div>
+            {canEditArtwork ? (
+              <TitleArtworkPicker
+                kind="poster"
+                paths={posterChoices}
+                currentPath={posterPath}
+                defaultPath={defaultPosterPath}
+                disabled={isSaving}
+                onSelect={savePoster}
+              />
+            ) : null}
           </div>
 
           {/* Banner Column */}
-          <div className="relative rounded-lg rounded-tl-none lg:rounded-tl-lg bg-muted/20 overflow-hidden min-h-[260px] md:min-h-[400px] lg:min-h-[260px] border border-white/10">
+          <div className="group relative rounded-lg rounded-tl-none lg:rounded-tl-lg bg-muted/20 overflow-hidden min-h-[260px] md:min-h-[400px] lg:min-h-[260px] border border-white/10">
             {backdropPath ? (
               <Image
                 src={getBackdropUrl(backdropPath, "w1280")}
@@ -665,7 +706,7 @@ export default function HeroSection({
             <div className="absolute bottom-6 left-6 right-6">
               <div className="flex items-center gap-4">
                 {posterPath && (
-                  <div className="relative w-20 sm:w-24 aspect-[2/3] rounded-xl overflow-hidden border border-white/20 lg:hidden">
+                  <div className="group relative w-20 sm:w-24 aspect-[2/3] rounded-xl overflow-hidden border border-white/20 lg:hidden">
                     <Image
                       src={getPosterUrl(posterPath, "w500")}
                       alt={title}
@@ -674,6 +715,16 @@ export default function HeroSection({
                       sizes="96px"
                       unoptimized
                     />
+                    {canEditArtwork ? (
+                      <TitleArtworkPicker
+                        kind="poster"
+                        paths={posterChoices}
+                        currentPath={posterPath}
+                        defaultPath={defaultPosterPath}
+                        disabled={isSaving}
+                        onSelect={savePoster}
+                      />
+                    ) : null}
                   </div>
                 )}
                 <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1">
@@ -699,6 +750,18 @@ export default function HeroSection({
                 </div>
               </div>
             </div>
+
+            {canEditArtwork ? (
+              <TitleArtworkPicker
+                kind="backdrop"
+                paths={backdropChoices}
+                currentPath={backdropPath}
+                defaultPath={defaultBackdropPath}
+                disabled={isSaving}
+                onSelect={saveBackdrop}
+                className="top-2 right-2"
+              />
+            ) : null}
 
             {/* Collection Button - Bottom Right */}
             {type === "movie" && details?.belongs_to_collection && (
