@@ -723,6 +723,7 @@ export default function HeroSection({
                         defaultPath={defaultPosterPath}
                         disabled={isSaving}
                         onSelect={savePoster}
+                        className="bottom-1 right-1 h-7 w-7"
                       />
                     ) : null}
                   </div>
