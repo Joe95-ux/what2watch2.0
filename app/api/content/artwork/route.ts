@@ -2,19 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { db } from "@/lib/db";
 import { getMovieDetails, getTVDetails } from "@/lib/tmdb";
-import { canCustomizeTitleArtwork, isTmdbImagePath } from "@/lib/title-artwork";
+import { isTmdbImagePath } from "@/lib/title-artwork";
 
-async function getAdminUser() {
+async function getSignedInUser() {
   const { userId: clerkUserId } = await auth();
   if (!clerkUserId) return null;
 
-  const user = await db.user.findUnique({
+  return db.user.findUnique({
     where: { clerkId: clerkUserId },
-    select: { id: true, role: true, isForumAdmin: true },
+    select: { id: true },
   });
-
-  if (!user || !canCustomizeTitleArtwork(user)) return null;
-  return user;
 }
 
 function parseTitle(tmdbIdRaw: string | null, mediaTypeRaw: string | null) {
@@ -50,7 +47,7 @@ async function titleImagePaths(tmdbId: number, mediaType: "movie" | "tv") {
 }
 
 export async function GET(request: NextRequest) {
-  const user = await getAdminUser();
+  const user = await getSignedInUser();
   if (!user) {
     return NextResponse.json({ posterPath: null, backdropPath: null });
   }
@@ -81,9 +78,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const user = await getAdminUser();
+  const user = await getSignedInUser();
   if (!user) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const body = await request.json().catch(() => null);

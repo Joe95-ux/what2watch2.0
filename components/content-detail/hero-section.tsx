@@ -29,9 +29,7 @@ import { mergeMovieChatPersist, readMovieChatPersist } from "@/lib/movie-chat-pe
 import { useWatchingMutation } from "@/hooks/use-watching";
 import type { WatchingTitlePresenceResponse } from "@/lib/watching-types";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { useCurrentUser } from "@/hooks/use-current-user";
 import { useTitleArtwork } from "@/hooks/use-title-artwork";
-import { canCustomizeTitleArtwork } from "@/lib/title-artwork";
 import { TitleArtworkPicker } from "./title-artwork-picker";
 
 interface DetailsType {
@@ -122,9 +120,11 @@ export default function HeroSection({
   }, [isSignedIn, promptSignIn, toggleWatchlist, item, type]);
 
   const title = type === "movie" ? (item as TMDBMovie).title : (item as TMDBSeries).name;
-  const { data: currentUser } = useCurrentUser();
-  const canEditArtwork = canCustomizeTitleArtwork(currentUser);
-  const { data: savedArtwork, saveArtwork, isSaving } = useTitleArtwork(item.id, type, canEditArtwork);
+  const { data: savedArtwork, saveArtwork, isSaving } = useTitleArtwork(
+    item.id,
+    type,
+    Boolean(isSignedIn)
+  );
   const defaultPosterPath = item.poster_path || item.backdrop_path;
   const defaultBackdropPath = item.backdrop_path || item.poster_path;
   const posterPath = savedArtwork?.posterPath || defaultPosterPath;
@@ -137,6 +137,10 @@ export default function HeroSection({
     .filter(Boolean);
 
   const savePoster = async (path: string | null) => {
+    if (!isSignedIn) {
+      promptSignIn("Sign in to save a poster choice.");
+      return;
+    }
     try {
       await saveArtwork({ posterPath: path });
     } catch {
@@ -145,6 +149,10 @@ export default function HeroSection({
   };
 
   const saveBackdrop = async (path: string | null) => {
+    if (!isSignedIn) {
+      promptSignIn("Sign in to save a backdrop choice.");
+      return;
+    }
     try {
       await saveArtwork({ backdropPath: path });
     } catch {
@@ -642,16 +650,14 @@ export default function HeroSection({
                 )}
               </div>
             </div>
-            {canEditArtwork ? (
-              <TitleArtworkPicker
-                kind="poster"
-                paths={posterChoices}
-                currentPath={posterPath}
-                defaultPath={defaultPosterPath}
-                disabled={isSaving}
-                onSelect={savePoster}
-              />
-            ) : null}
+            <TitleArtworkPicker
+              kind="poster"
+              paths={posterChoices}
+              currentPath={posterPath}
+              defaultPath={defaultPosterPath}
+              disabled={isSaving}
+              onSelect={savePoster}
+            />
           </div>
 
           {/* Banner Column */}
@@ -715,17 +721,15 @@ export default function HeroSection({
                       sizes="96px"
                       unoptimized
                     />
-                    {canEditArtwork ? (
-                      <TitleArtworkPicker
-                        kind="poster"
-                        paths={posterChoices}
-                        currentPath={posterPath}
-                        defaultPath={defaultPosterPath}
-                        disabled={isSaving}
-                        onSelect={savePoster}
-                        className="bottom-1 right-1 h-7 w-7"
-                      />
-                    ) : null}
+                    <TitleArtworkPicker
+                      kind="poster"
+                      paths={posterChoices}
+                      currentPath={posterPath}
+                      defaultPath={defaultPosterPath}
+                      disabled={isSaving}
+                      onSelect={savePoster}
+                      className="bottom-1 right-1 h-7 w-7"
+                    />
                   </div>
                 )}
                 <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1">
@@ -752,17 +756,15 @@ export default function HeroSection({
               </div>
             </div>
 
-            {canEditArtwork ? (
-              <TitleArtworkPicker
-                kind="backdrop"
-                paths={backdropChoices}
-                currentPath={backdropPath}
-                defaultPath={defaultBackdropPath}
-                disabled={isSaving}
-                onSelect={saveBackdrop}
-                className="top-2 right-2"
-              />
-            ) : null}
+            <TitleArtworkPicker
+              kind="backdrop"
+              paths={backdropChoices}
+              currentPath={backdropPath}
+              defaultPath={defaultBackdropPath}
+              disabled={isSaving}
+              onSelect={saveBackdrop}
+              className="top-2 right-2"
+            />
 
             {/* Collection Button - Bottom Right */}
             {type === "movie" && details?.belongs_to_collection && (
