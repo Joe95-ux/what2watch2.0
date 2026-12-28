@@ -3,6 +3,8 @@
  * Documentation: https://developer.themoviedb.org/docs
  */
 
+import { normalizeDiscoverGenres, tvDiscoverSort } from "@/lib/genre-map";
+
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p';
 
@@ -541,10 +543,12 @@ export async function discoverMovies(filters: {
     page: filters.page || 1,
   };
   
-  if (filters.genre) {
-    params.with_genres = Array.isArray(filters.genre) 
-      ? filters.genre.join(',') 
-      : filters.genre;
+  const movieGenres = normalizeDiscoverGenres(filters.genre, "movie");
+  if (movieGenres) {
+    if (movieGenres.ids.length === 0) {
+      return { page: filters.page || 1, results: [], total_pages: 0, total_results: 0 };
+    }
+    params.with_genres = movieGenres.ids.join(movieGenres.or ? "|" : ",");
   }
   // Handle year range or single year
   if (filters.yearFrom || filters.yearTo) {
@@ -606,10 +610,12 @@ export async function discoverTV(filters: {
     page: filters.page || 1,
   };
   
-  if (filters.genre) {
-    params.with_genres = Array.isArray(filters.genre) 
-      ? filters.genre.join(',') 
-      : filters.genre;
+  const tvGenres = normalizeDiscoverGenres(filters.genre, "tv");
+  if (tvGenres) {
+    if (tvGenres.ids.length === 0) {
+      return { page: filters.page || 1, results: [], total_pages: 0, total_results: 0 };
+    }
+    params.with_genres = tvGenres.ids.join(tvGenres.or ? "|" : ",");
   }
   // Handle year range or single year
   if (filters.yearFrom || filters.yearTo) {
@@ -622,7 +628,8 @@ export async function discoverTV(filters: {
   } else if (filters.year) {
     params.first_air_date_year = filters.year;
   }
-  if (filters.sortBy) params.sort_by = filters.sortBy;
+  const tvSortBy = tvDiscoverSort(filters.sortBy);
+  if (tvSortBy) params.sort_by = tvSortBy;
   if (filters.minRating) params['vote_average.gte'] = filters.minRating;
   if (filters.minVoteCount) params['vote_count.gte'] = filters.minVoteCount;
   if (filters.language) params.with_original_language = filters.language;

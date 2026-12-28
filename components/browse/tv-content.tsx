@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { usePopularTV, useOnTheAirTV, useTVByGenre, usePersonalizedContent } from "@/hooks/use-movies";
-import { useAllGenres } from "@/hooks/use-genres";
+import { useTVGenres } from "@/hooks/use-genres";
 import { useIsMobile } from "@/hooks/use-mobile";
 import ContentRow from "./content-row";
 import HeroSection from "./hero-section";
@@ -32,16 +32,15 @@ export default function TVContent({ favoriteGenres, preferredTypes }: TVContentP
       ),
     [allPersonalized]
   );
-  const { data: allGenres = [] } = useAllGenres();
+  const { data: tvGenres = [] } = useTVGenres();
 
   // Featured items for hero carousel (only TV shows)
   const featuredItems: TMDBSeries[] = useMemo(() => (popularTV ?? []).slice(0, 5), [popularTV]);
   const featuredTV: TMDBSeries | null = useMemo(() => popularTV[0] || null, [popularTV]);
 
-  // Get top genres for genre sections (limit to 6 most common genres)
   const topGenres = useMemo(
-    () => allGenres.filter((genre) => genre?.id != null && typeof genre.name === "string" && genre.name.length > 0),
-    [allGenres]
+    () => tvGenres.filter((genre) => genre?.id != null && typeof genre.name === "string" && genre.name.length > 0),
+    [tvGenres]
   );
 
   return (

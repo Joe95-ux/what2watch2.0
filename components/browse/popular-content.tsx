@@ -152,7 +152,7 @@ function PopularContentInner() {
       ...prev,
       watchProvider: providerId,
     }));
-    updateURL({ watchProvider: providerId });
+    updateURL({ watchProvider: providerId, page: 1 });
   };
   
   // Get providers for the provider button (first 4 selected, or first 4 available)
@@ -198,7 +198,7 @@ function PopularContentInner() {
       watchProvider: newProvider,
     }));
     // Update URL
-    updateURL({ watchProvider: newProvider });
+    updateURL({ watchProvider: newProvider, page: 1 });
   };
 
   // Fetch genres
@@ -215,12 +215,11 @@ function PopularContentInner() {
 
   // Check if we have active filters (excluding type, as type is handled by tabs)
   // Include provider type filter as an active filter
-  const hasActiveFilters = filters.genre.length > 0 || !!filters.year || filters.minRating > 0 || (filters.watchProvider !== undefined && filters.watchProvider > 0) || providerTypeFilter !== "all";
+  const hasActiveFilters = filters.genre.length > 0 || !!filters.year || filters.minRating > 0 || (filters.watchProvider !== undefined && filters.watchProvider > 0) || providerTypeFilter !== "all" || (sortBy && sortBy !== "popularity.desc") || (filters.watchRegion || watchRegion) !== "US";
 
   // Constants for pagination
   const ITEMS_PER_PAGE = 24;
   const TMDB_ITEMS_PER_PAGE = 20;
-  const API_ITEMS_PER_PAGE = 42;
 
   // Fetch popular movies when no filters and type is movie or all
   const shouldFetchMovies = !hasActiveFilters && (type === "movie" || type === "all");
@@ -294,21 +293,14 @@ function PopularContentInner() {
     staleTime: 1000 * 60 * 60 * 2, // 2 hours
   });
 
-  // Fetch filtered content when filters are active (genre, year, rating, or watch provider)
-  // Calculate which API page to request to get 24 items per page
-  // API supports pageSize=42, which returns 42 items per page
-  // For our page N, we need items (N-1)*24+1 to N*24
-  // These items are in API page = Math.ceil(((N-1)*24+1) / 42)
-  const apiPage = hasActiveFilters ? Math.ceil(((page - 1) * ITEMS_PER_PAGE + 1) / API_ITEMS_PER_PAGE) : page;
-  
   const { data: filteredData, isLoading: isLoadingFiltered } = useSearch({
     type: hasActiveFilters ? (type === "all" ? undefined : type) : undefined,
     genre: hasActiveFilters && genre.length > 0 ? genre : undefined,
     year: hasActiveFilters && year ? year : undefined,
     minRating: hasActiveFilters && minRating > 0 ? minRating : undefined,
     sortBy: hasActiveFilters ? sortBy : undefined,
-    page: apiPage,
-    pageSize: hasActiveFilters ? 42 : undefined, // Request 42 items so we can slice to 24
+    page: hasActiveFilters ? page : 1,
+    pageSize: hasActiveFilters ? ITEMS_PER_PAGE : undefined,
     watchProvider: hasActiveFilters && (filters.watchProvider !== undefined && filters.watchProvider > 0) ? filters.watchProvider : (providerTypeFilter !== "all" ? getProviderForFilter : undefined),
     watchRegion: filters.watchRegion || watchRegion,
   });
@@ -321,17 +313,9 @@ function PopularContentInner() {
   let isLoading = false;
 
   if (hasActiveFilters) {
-    const filteredResults = filteredData?.results || [];
-    // Slice to 24 items per page to match the "all" type behavior
-    // When pageSize=42, API returns 42 items per page
-    // For our page N, we need items (N-1)*24+1 to N*24 from the API response
-    // Calculate which slice to take from the 42-item response
-    const startIndex = ((page - 1) * ITEMS_PER_PAGE) % API_ITEMS_PER_PAGE;
-    results = filteredResults.slice(startIndex, startIndex + ITEMS_PER_PAGE);
-    // Adjust total pages based on 24 items per page
-    const totalFilteredResults = filteredData?.total_results || 0;
-    totalPages = Math.ceil(totalFilteredResults / ITEMS_PER_PAGE);
-    totalResults = totalFilteredResults;
+    results = filteredData?.results || [];
+    totalPages = filteredData?.total_pages || 0;
+    totalResults = filteredData?.total_results || 0;
     currentPage = page;
     isLoading = isLoadingFiltered;
   } else {
@@ -482,8 +466,10 @@ function PopularContentInner() {
       minRating: 0,
       sortBy: "popularity.desc",
       watchProvider: undefined,
+      watchRegion: "US",
     };
     setFilters(resetFilters);
+    setProviderTypeFilter("all");
     updateURL({
       type: "all",
       genre: undefined,
@@ -492,6 +478,7 @@ function PopularContentInner() {
       sortBy: "popularity.desc",
       page: 1,
       watchProvider: undefined,
+      watchRegion: "US",
     });
   };
 
@@ -612,7 +599,7 @@ function PopularContentInner() {
           watchRegion={filters.watchRegion || "US"}
           onRegionChange={(region) => {
             setFilters({ ...filters, watchRegion: region });
-            updateURL({ watchRegion: region });
+            updateURL({ watchRegion: region, page: 1 });
           }}
         />
       )}
@@ -639,7 +626,7 @@ function PopularContentInner() {
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 mb-8">
               {results.map((item) => (
                 <MoreLikeThisCard
-                  key={item.id}
+                  key={`${getContentType(item)}-${item.id}`}
                   item={item}
                   type={getContentType(item)}
                   onItemClick={handleCardClick}

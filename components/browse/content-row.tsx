@@ -230,7 +230,7 @@ export default function ContentRow({ title, items, type, isLoading, href, showCl
         <div ref={emblaRef} className="overflow-hidden w-full" style={{ touchAction: 'pan-x' }}>
           <div className="flex gap-3">
             {items.map((item) => (
-              <div key={item.id} className="basis-[180px] sm:basis-[200px] flex-shrink-0">
+              <div key={`${"title" in item ? "movie" : "tv"}-${item.id}`} className="basis-[180px] sm:basis-[200px] flex-shrink-0">
                 <div className="relative overflow-hidden">
                   <MovieCard 
                     item={item} 

@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { usePopularMovies, useNowPlayingMovies, usePersonalizedContent, useMoviesByGenre } from "@/hooks/use-movies";
-import { useAllGenres } from "@/hooks/use-genres";
+import { useMovieGenres } from "@/hooks/use-genres";
 import { useIsMobile } from "@/hooks/use-mobile";
 import ContentRow from "./content-row";
 import HeroSection from "./hero-section";
@@ -32,17 +32,15 @@ export default function MoviesContent({ favoriteGenres, preferredTypes }: Movies
       ),
     [allPersonalized]
   );
-  const { data: allGenres = [] } = useAllGenres();
+  const { data: movieGenres = [] } = useMovieGenres();
 
   // Featured items for hero carousel (only movies)
   const featuredItems: TMDBMovie[] = useMemo(() => (popularMovies ?? []).slice(0, 5), [popularMovies]);
   const featuredMovie: TMDBMovie | null = useMemo(() => popularMovies[0] || null, [popularMovies]);
 
-  // Get movie genres only (filter out TV-only genres if needed)
-  // For simplicity, we'll use all genres but only show movie sections
   const topGenres = useMemo(
-    () => allGenres.filter((genre) => genre?.id != null && typeof genre.name === "string" && genre.name.length > 0),
-    [allGenres]
+    () => movieGenres.filter((genre) => genre?.id != null && typeof genre.name === "string" && genre.name.length > 0),
+    [movieGenres]
   );
 
   return (

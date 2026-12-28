@@ -465,7 +465,15 @@ export function FiltersSheet({
                 onChange={(e) => {
                   const fromYear = e.target.value;
                   const toYear = filters.year?.includes("-") ? filters.year.split("-")[1] : "";
-                  setFilters({ ...filters, year: toYear ? `${fromYear}-${toYear}` : fromYear });
+                  if (!fromYear && !toYear) {
+                    setFilters({ ...filters, year: "" });
+                  } else if (!fromYear) {
+                    setFilters({ ...filters, year: `-${toYear}` });
+                  } else if (!toYear) {
+                    setFilters({ ...filters, year: `${fromYear}-` });
+                  } else {
+                    setFilters({ ...filters, year: `${fromYear}-${toYear}` });
+                  }
                 }}
                 min={startYear}
                 max={currentYear + 1}
@@ -475,11 +483,19 @@ export function FiltersSheet({
               <Input
                 type="number"
                 placeholder="To"
-                value={filters.year?.includes("-") ? filters.year.split("-")[1] : filters.year || ""}
+                value={filters.year?.includes("-") ? filters.year.split("-")[1] : ""}
                 onChange={(e) => {
                   const toYear = e.target.value;
                   const fromYear = filters.year?.includes("-") ? filters.year.split("-")[0] : filters.year || "";
-                  setFilters({ ...filters, year: fromYear ? `${fromYear}-${toYear}` : toYear });
+                  if (!fromYear && !toYear) {
+                    setFilters({ ...filters, year: "" });
+                  } else if (!fromYear) {
+                    setFilters({ ...filters, year: `-${toYear}` });
+                  } else if (!toYear) {
+                    setFilters({ ...filters, year: `${fromYear}-` });
+                  } else {
+                    setFilters({ ...filters, year: `${fromYear}-${toYear}` });
+                  }
                 }}
                 min={startYear}
                 max={currentYear + 1}

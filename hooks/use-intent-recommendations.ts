@@ -42,6 +42,7 @@ const fetchIntentRecommendations = async (
     case "quick":
       // Movies under 100 minutes, TV episodes
       params.set("sortBy", "popularity.desc");
+      params.set("runtimeMax", "100");
       break;
     case "weekend":
       // Longer content, series, binge-worthy
@@ -52,7 +53,7 @@ const fetchIntentRecommendations = async (
       // Older content, high ratings
       params.set("sortBy", "vote_average.desc");
       params.set("minRating", "8");
-      params.set("maxYear", String(new Date().getFullYear() - 10));
+      params.set("year", `-${new Date().getFullYear() - 10}`);
       break;
   }
 
@@ -65,7 +66,10 @@ const fetchIntentRecommendations = async (
     
     fetchPromises.push(
       fetch(`/api/search?${params.toString()}`)
-        .then((res) => res.json())
+        .then((res) => {
+          if (!res.ok) throw new Error("Failed to fetch intent recommendations");
+          return res.json();
+        })
         .then((data) => {
           const results = (data.results || []).slice(0, 10);
           return results.map((item: TMDBMovie | TMDBSeries) => ({

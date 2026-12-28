@@ -267,6 +267,8 @@ export default function Search({ hasHeroSection = false, centered = false }: Sea
         ...(filters.year && { year: filters.year }),
         ...(filters.minRating > 0 && { minRating: filters.minRating.toString() }),
         sortBy: filters.sortBy,
+        ...(filters.watchProvider !== undefined && filters.watchProvider > 0 && { watchProvider: filters.watchProvider.toString() }),
+        ...(filters.watchRegion && filters.watchRegion !== "US" && { watchRegion: filters.watchRegion }),
       });
 
       // Always search for both content and people when type is "all"
@@ -278,8 +280,11 @@ export default function Search({ hasHeroSection = false, centered = false }: Sea
       const searchResults: SearchResult[] = [];
 
       // Add content results (movies/TV)
+      if (!contentResponse.ok) {
+        throw new Error("Failed to fetch search results");
+      }
       const contentData: TMDBResponse<TMDBMovie | TMDBSeries> = await contentResponse.json();
-      const contentResults: SearchResult[] = contentData.results.slice(0, filters.type === "all" ? 10 : 20).map((item) => ({
+      const contentResults: SearchResult[] = (contentData.results || []).slice(0, filters.type === "all" ? 10 : 20).map((item) => ({
         id: item.id,
         title: "title" in item ? item.title : item.name,
         type: "title" in item ? "movie" : "tv",

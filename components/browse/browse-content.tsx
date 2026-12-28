@@ -208,18 +208,19 @@ export default function BrowseContent({ favoriteGenres = [], preferredTypes = ["
     if (yearFilter !== "any") {
       const currentYear = new Date().getFullYear();
       if (yearFilter === "recent") {
-        params.set("year", String(currentYear - 2));
+        params.set("year", `${currentYear - 5}-`);
       } else if (yearFilter === "2010s") {
-        params.set("year", "2015");
+        params.set("year", "2010-2019");
       } else if (yearFilter === "2000s") {
-        params.set("year", "2005");
+        params.set("year", "2000-2009");
       } else if (yearFilter === "classic") {
-        params.set("year", "1995");
+        params.set("year", "-1999");
       }
     }
 
-    // Duration
-    if (durationFilter !== "any") {
+    // Duration applies to movie runtime. TV discover uses episode runtime, so skip it for TV.
+    const viewAllType = preferredTypes.length > 0 ? preferredTypes[0] : "movie";
+    if (durationFilter !== "any" && viewAllType !== "tv") {
       if (durationFilter === "quick") {
         params.set("runtimeMax", "90");
       } else if (durationFilter === "medium") {
@@ -264,25 +265,25 @@ export default function BrowseContent({ favoriteGenres = [], preferredTypes = ["
     if (yearFilter !== "any") {
       const currentYear = new Date().getFullYear();
       if (yearFilter === "recent") {
-        params.year = String(currentYear - 2); // Use recent year
+        params.year = `${currentYear - 5}-`;
       } else if (yearFilter === "2010s") {
-        params.year = "2015"; // Middle of the decade
+        params.year = "2010-2019";
       } else if (yearFilter === "2000s") {
-        params.year = "2005"; // Middle of the decade
+        params.year = "2000-2009";
       } else if (yearFilter === "classic") {
-        params.year = "1995"; // Representative classic year
+        params.year = "-1999";
       }
     }
 
-    // Duration filter - convert to runtime range
-    if (durationFilter !== "any") {
+    // Duration filter uses movie runtime. Skip it for TV, where TMDB runtime is episode length.
+    if (durationFilter !== "any" && params.type !== "tv") {
       if (durationFilter === "quick") {
-        params.runtimeMax = 90; // < 90 min
+        params.runtimeMax = 90;
       } else if (durationFilter === "medium") {
         params.runtimeMin = 90;
-        params.runtimeMax = 120; // 90-120 min
+        params.runtimeMax = 120;
       } else if (durationFilter === "long") {
-        params.runtimeMin = 120; // > 120 min
+        params.runtimeMin = 120;
       }
     }
 

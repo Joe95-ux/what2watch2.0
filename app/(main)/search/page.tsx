@@ -266,7 +266,7 @@ function SearchResultsContent() {
       sortBy: filters.sortBy,
       page: 1, // Reset to page 1 when filters change
       watchProvider: filters.watchProvider,
-      watchRegion: watchRegion,
+      watchRegion: filters.watchRegion || "US",
       // Preserve runtime and country filters when applying other filters
       runtimeMin: runtimeMin,
       runtimeMax: runtimeMax,
@@ -295,10 +295,13 @@ function SearchResultsContent() {
       page: 1,
       watchProvider: undefined,
       watchRegion: "US",
+      runtimeMin: undefined,
+      runtimeMax: undefined,
+      withOriginCountry: undefined,
     });
   };
 
-  const hasActiveFilters: boolean = filters.type !== "all" || filters.genre.length > 0 || !!filters.year || filters.minRating > 0 || runtimeMin !== undefined || runtimeMax !== undefined || !!withOriginCountry || (filters.watchProvider !== undefined && filters.watchProvider > 0);
+  const hasActiveFilters: boolean = filters.type !== "all" || filters.genre.length > 0 || !!filters.year || filters.minRating > 0 || runtimeMin !== undefined || runtimeMax !== undefined || !!withOriginCountry || (filters.watchProvider !== undefined && filters.watchProvider > 0) || ((filters.watchRegion || watchRegion) !== "US");
   const currentYear = new Date().getFullYear();
   const startYear = 1900;
 
@@ -353,6 +356,9 @@ function SearchResultsContent() {
                       !!filters.year,
                       filters.minRating > 0,
                       (filters.watchProvider !== undefined && filters.watchProvider > 0),
+                      runtimeMin !== undefined || runtimeMax !== undefined,
+                      !!withOriginCountry,
+                      (filters.watchRegion || watchRegion) !== "US",
                     ].filter(Boolean).length}
                   </span>
                 )}
@@ -409,7 +415,7 @@ function SearchResultsContent() {
                 const rankInfo = watchProviderForChart != null ? justwatchRankMap.get(`${contentType}-${item.id}`) : undefined;
                 return (
                   <MoreLikeThisCard
-                    key={item.id}
+                    key={`${contentType}-${item.id}`}
                     item={item}
                     type={contentType}
                     justwatchRank={rankInfo?.position ?? null}

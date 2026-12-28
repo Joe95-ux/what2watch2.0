@@ -161,7 +161,10 @@ const fetchPersonalizedContent = async (
     if (preferredTypes.includes("movie")) {
       fetchPromises.push(
         fetch(`/api/search?genre=${genreId}&type=movie&sortBy=popularity.desc&page=1`)
-          .then((res) => res.json())
+          .then((res) => {
+            if (!res.ok) throw new Error("Failed to fetch personalized movies");
+            return res.json();
+          })
           .then((data) => {
             const results = (data.results || []).slice(0, resultsPerGenrePerType);
             console.log(`[PersonalizedContent] Genre ${genreId} (movie): ${results.length} results`);
@@ -176,7 +179,10 @@ const fetchPersonalizedContent = async (
     if (preferredTypes.includes("tv")) {
       fetchPromises.push(
         fetch(`/api/search?genre=${genreId}&type=tv&sortBy=popularity.desc&page=1`)
-          .then((res) => res.json())
+          .then((res) => {
+            if (!res.ok) throw new Error("Failed to fetch personalized TV");
+            return res.json();
+          })
           .then((data) => {
             const results = (data.results || []).slice(0, resultsPerGenrePerType);
             console.log(`[PersonalizedContent] Genre ${genreId} (tv): ${results.length} results`);
