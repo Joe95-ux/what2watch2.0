@@ -12,12 +12,14 @@ interface CreateReplyFormProps {
   postId: string;
   parentReplyId?: string;
   onSuccess?: () => void;
+  onCancel?: () => void;
 }
 
 export function CreateReplyForm({
   postId,
   parentReplyId,
   onSuccess,
+  onCancel,
 }: CreateReplyFormProps) {
   const queryClient = useQueryClient();
   const [content, setContent] = useState("");
@@ -72,6 +74,10 @@ export function CreateReplyForm({
     setContent("");
     // Force editor to clear by using a key that changes
     // The TiptapEditor will re-initialize when content becomes empty
+    if (onCancel) {
+      onCancel();
+      return;
+    }
     onSuccess?.();
   };
 

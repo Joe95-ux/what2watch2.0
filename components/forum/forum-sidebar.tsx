@@ -60,7 +60,12 @@ export function ForumSidebar({
     return false;
   });
   const [isCustomizeModalOpen, setIsCustomizeModalOpen] = useState(false);
-  const [savedExpanded, setSavedExpanded] = useState(true);
+  const isSavedRoute = pathname === "/forum/saved-posts" || pathname === "/forum/saved-comments";
+  const [savedExpanded, setSavedExpanded] = useState(isSavedRoute);
+
+  useEffect(() => {
+    if (isSavedRoute) setSavedExpanded(true);
+  }, [isSavedRoute]);
   
   // Update collapsed state on resize
   useEffect(() => {

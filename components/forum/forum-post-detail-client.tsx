@@ -102,6 +102,7 @@ export function ForumPostDetailClient() {
   const [replySort, setReplySort] = useState<"newest" | "oldest" | "top">("newest");
   const [replySearch, setReplySearch] = useState("");
   const [adsClosed, setAdsClosed] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(false);
   const postId = params.postId as string;
 
   const { data, isLoading, error } = useQuery<{ post: ForumPost }>({
@@ -178,6 +179,25 @@ export function ForumPostDetailClient() {
   const filteredAndSortedReplies = post?.replies 
     ? sortReplies(filterReplies(post.replies, replySearch), replySort)
     : [];
+  const hasComments = (post?.replies?.length || 0) > 0 || (post?.replyCount || 0) > 0;
+  const showComposer = hasComments || composerOpen;
+
+  const promptSignInToComment = () => {
+    toast.info("Sign in to join the conversation.");
+    if (openSignIn) {
+      openSignIn({
+        afterSignInUrl: typeof window !== "undefined" ? window.location.href : undefined,
+      });
+    }
+  };
+
+  const openComposer = () => {
+    if (!isSignedIn) {
+      promptSignInToComment();
+      return;
+    }
+    setComposerOpen(true);
+  };
 
   const userReaction = reaction?.reactionType || null;
   const isUpvoted = userReaction === "upvote";
@@ -679,86 +699,113 @@ export function ForumPostDetailClient() {
 
             {/* Replies Section */}
             <div className="mt-8 space-y-4">
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <h2 className="text-lg font-semibold">
-              {post.replyCount} {post.replyCount === 1 ? "Comment" : "Comments"}
-            </h2>
-            {isSignedIn && (
-              <div className="flex items-center gap-2">
-                {/* Search */}
-                <div className="relative">
-                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search comments..."
-                    value={replySearch}
-                    onChange={(e) => setReplySearch(e.target.value)}
-                    className="pl-8 h-9 w-full sm:w-[20rem]"
+          {hasComments && (
+            <div className="flex items-center justify-between gap-4 flex-wrap">
+              <h2 className="text-lg font-semibold">
+                {post.replyCount} {post.replyCount === 1 ? "Comment" : "Comments"}
+              </h2>
+              {isSignedIn && (
+                <div className="flex items-center gap-2">
+                  <div className="relative">
+                    <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      placeholder="Search comments..."
+                      value={replySearch}
+                      onChange={(e) => setReplySearch(e.target.value)}
+                      className="pl-8 h-9 w-full sm:w-[20rem]"
+                    />
+                  </div>
+
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" size="sm" className="h-9 gap-2">
+                        <ArrowUpDown className="h-4 w-4" />
+                        Sort
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onClick={() => setReplySort("newest")}
+                        className={cn("cursor-pointer", replySort === "newest" && "bg-accent")}
+                      >
+                        Newest First
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => setReplySort("oldest")}
+                        className={cn("cursor-pointer", replySort === "oldest" && "bg-accent")}
+                      >
+                        Oldest First
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => setReplySort("top")}
+                        className={cn("cursor-pointer", replySort === "top" && "bg-accent")}
+                      >
+                        Top Rated
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )}
+            </div>
+          )}
+
+          {!hasComments && (
+            <div
+              className={cn(
+                "grid transition-[grid-template-rows,opacity] duration-300 ease-out",
+                composerOpen ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"
+              )}
+            >
+              <div className="overflow-hidden">
+                <Input
+                  readOnly
+                  placeholder="Be the first to start a conversation"
+                  onClick={openComposer}
+                  className="h-12 rounded-lg border-dashed border-2 cursor-pointer caret-transparent"
+                  onFocus={(e) => e.target.blur()}
+                />
+              </div>
+            </div>
+          )}
+
+          {isSignedIn ? (
+            <div
+              className={cn(
+                "grid transition-[grid-template-rows,opacity] duration-300 ease-out",
+                showComposer ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+              )}
+            >
+              <div className="overflow-hidden">
+                <div className="mb-4">
+                  <CreateReplyForm
+                    postId={postId}
+                    onCancel={!hasComments ? () => setComposerOpen(false) : undefined}
                   />
                 </div>
-                
-                {/* Sort */}
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="sm" className="h-9 gap-2">
-                      <ArrowUpDown className="h-4 w-4" />
-                      Sort
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuLabel>Sort by</DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onClick={() => setReplySort("newest")}
-                      className={cn("cursor-pointer", replySort === "newest" && "bg-accent")}
-                    >
-                      Newest First
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => setReplySort("oldest")}
-                      className={cn("cursor-pointer", replySort === "oldest" && "bg-accent")}
-                    >
-                      Oldest First
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => setReplySort("top")}
-                      className={cn("cursor-pointer", replySort === "top" && "bg-accent")}
-                    >
-                      Top Rated
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
               </div>
-            )}
-          </div>
-
-          {/* Create Reply Form */}
-          {isSignedIn ? (
-            <div className="mb-4">
-              <CreateReplyForm postId={postId} />
             </div>
-          ) : (
+          ) : hasComments ? (
             <div className="mt-8 mb-8">
               <Input
                 readOnly
                 placeholder="Join the conversation"
-                onClick={() => {
-                  toast.info("Sign in to join the conversation.");
-                  if (openSignIn) {
-                    openSignIn({
-                      afterSignInUrl: typeof window !== "undefined" ? window.location.href : undefined,
-                    });
-                  }
-                }}
+                onClick={promptSignInToComment}
                 className="h-12 rounded-lg border-dashed border-2 cursor-pointer caret-transparent"
                 onFocus={(e) => e.target.blur()}
               />
             </div>
-          )}
+          ) : null}
 
-          {/* Replies List */}
               <ForumReplyList 
                 replies={filteredAndSortedReplies} 
-                postId={postId} 
+                postId={postId}
+                emptyMessage={
+                  hasComments
+                    ? (replySearch.trim() ? "No comments match your search" : null)
+                    : null
+                }
               />
             </div>
           </div>
