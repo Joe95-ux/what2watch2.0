@@ -1,142 +1,152 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { db } from "@/lib/db";
-import { calculateGenrePreferences, calculatePreferredTypes, getContentGenres } from "@/lib/preferences-calculator";
+import { getContentGenreIds } from "@/lib/tmdb";
+import { mergePreferences, type BehaviorData, type ContentItem } from "@/lib/preferences-calculator";
+import { isMediaType, type PreferredMediaType } from "@/lib/user-preferences";
+
+const FETCH_CONCURRENCY = 8;
+const FETCH_BUDGET_MS = 15000;
+const GENRE_CACHE_LIMIT = 5000;
+const genreCache = new Map<string, number[]>();
+
+type Row = { tmdbId: number; mediaType: string; createdAt: Date; rating?: number };
+
+const rowKey = (row: { tmdbId: number; mediaType: string }) => `${row.mediaType}-${row.tmdbId}`;
+
+async function lookupGenres(mediaType: PreferredMediaType, tmdbId: number): Promise<number[]> {
+  const key = rowKey({ tmdbId, mediaType });
+  const cached = genreCache.get(key);
+  if (cached) return cached;
+  const genres = await getContentGenreIds(mediaType, tmdbId);
+  if (genreCache.size >= GENRE_CACHE_LIMIT) {
+    const oldest = genreCache.keys().next().value;
+    if (oldest !== undefined) genreCache.delete(oldest);
+  }
+  genreCache.set(key, genres);
+  return genres;
+}
 
 /**
- * Recalculate user preferences based on all their behavior
- * This can be called periodically or when significant actions occur
+ * Recalculate user preferences based on their recent behavior.
+ * Called in the background after a favorite is added.
  */
-export async function POST(request: NextRequest): Promise<NextResponse<{ success: boolean; preferences?: unknown } | { error: string }>> {
+export async function POST(): Promise<NextResponse<{ success: boolean; preferences?: unknown } | { error: string }>> {
   try {
     const { userId } = await auth();
 
     if (!userId) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const user = await db.user.findUnique({
       where: { clerkId: userId },
-      include: {
-        favorites: true,
-        recentlyViewed: true,
-        reviews: true,
-        playlists: {
-          include: {
-            items: true,
-          },
-        },
-      },
+      select: { id: true },
     });
 
     if (!user) {
-      return NextResponse.json(
-        { error: "User not found" },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    // Fetch genre IDs for all content items
-    // Note: In a production system, you might want to cache genre IDs or store them in the database
-    const enrichWithGenres = async (items: Array<{ tmdbId: number; mediaType: string; createdAt?: Date; viewedAt?: Date; rating?: number }>) => {
-      return Promise.all(
-        items.map(async (item) => {
-          // Try to get genre IDs from TMDB API
-          // For server-side, we need to use the internal API route
-          let genreIds: number[] = [];
-          try {
-            const baseUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.VERCEL_URL 
-              ? `https://${process.env.VERCEL_URL}` 
-              : "http://localhost:3000";
-            const response = await fetch(
-              `${baseUrl}/api/${item.mediaType === "movie" ? "movies" : "tv"}/${item.tmdbId}`,
-              { next: { revalidate: 3600 } } // Cache for 1 hour
-            );
-            if (response.ok) {
-              const data = await response.json();
-              genreIds = data.genre_ids || data.genres?.map((g: { id: number }) => g.id) || [];
-            }
-          } catch (error) {
-            console.error(`Error fetching genres for ${item.mediaType} ${item.tmdbId}:`, error);
-          }
-          
-          return {
-            ...item,
-            genreIds,
-            createdAt: item.createdAt || item.viewedAt || new Date(),
-            rating: item.rating,
-          };
-        })
-      );
-    };
+    const select = { tmdbId: true, mediaType: true, createdAt: true } as const;
+    const orderBy = { createdAt: "desc" } as const;
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
-    // Enrich all data with genre IDs
-    const [favoritesWithGenres, reviewsWithGenres, playlistItemsWithGenres, recentlyViewedWithGenres] = await Promise.all([
-      enrichWithGenres(user.favorites.map(f => ({ tmdbId: f.tmdbId, mediaType: f.mediaType, createdAt: f.createdAt }))),
-      enrichWithGenres(user.reviews.map(r => ({ tmdbId: r.tmdbId, mediaType: r.mediaType, createdAt: r.createdAt, rating: r.rating }))),
-      enrichWithGenres(user.playlists.flatMap((p) => p.items).map(pi => ({ tmdbId: pi.tmdbId, mediaType: pi.mediaType, createdAt: pi.createdAt }))),
-      enrichWithGenres(user.recentlyViewed.map(rv => ({ tmdbId: rv.tmdbId, mediaType: rv.mediaType, viewedAt: rv.viewedAt }))),
+    const [favorites, reviews, playlistItems, viewed] = await Promise.all([
+      db.favorite.findMany({ where: { userId: user.id }, select, orderBy, take: 30 }),
+      db.review.findMany({
+        where: { userId: user.id, rating: { gte: 7 } },
+        select: { ...select, rating: true },
+        orderBy,
+        take: 15,
+      }),
+      db.playlistItem.findMany({ where: { playlist: { userId: user.id } }, select, orderBy, take: 15 }),
+      db.recentlyViewed.findMany({
+        where: { userId: user.id, viewedAt: { gte: thirtyDaysAgo } },
+        select: { tmdbId: true, mediaType: true, viewedAt: true },
+        orderBy: { viewedAt: "desc" },
+        take: 15,
+      }),
     ]);
+    const recentlyViewed: Row[] = viewed.map((v) => ({
+      tmdbId: v.tmdbId,
+      mediaType: v.mediaType,
+      createdAt: v.viewedAt,
+    }));
 
-    // Calculate new preferences
-    const behaviorData = {
-      favorites: favoritesWithGenres.map((f) => ({
-        tmdbId: f.tmdbId,
-        mediaType: f.mediaType as "movie" | "tv",
-        genreIds: f.genreIds,
-        createdAt: f.createdAt,
-      })),
-      reviews: reviewsWithGenres.map((r) => ({
-        tmdbId: r.tmdbId,
-        mediaType: r.mediaType as "movie" | "tv",
-        genreIds: r.genreIds,
-        rating: "rating" in r && typeof r.rating === "number" ? r.rating : undefined,
-        createdAt: r.createdAt,
-      })),
-      playlistItems: playlistItemsWithGenres.map((p) => ({
-        tmdbId: p.tmdbId,
-        mediaType: p.mediaType as "movie" | "tv",
-        genreIds: p.genreIds,
-        createdAt: p.createdAt,
-      })),
-      recentlyViewed: recentlyViewedWithGenres.map((rv) => ({
-        tmdbId: rv.tmdbId,
-        mediaType: rv.mediaType as "movie" | "tv",
-        genreIds: rv.genreIds,
-        createdAt: rv.createdAt,
-      })),
+    // Strongest signals first, so they are covered if the time budget runs out.
+    const queue = new Map<string, Row>();
+    for (const row of [...favorites, ...reviews, ...playlistItems, ...recentlyViewed] as Row[]) {
+      if (isMediaType(row.mediaType) && !queue.has(rowKey(row))) queue.set(rowKey(row), row);
+    }
+    const pending = Array.from(queue.values());
+    const genresByKey = new Map<string, number[]>();
+    const deadline = Date.now() + FETCH_BUDGET_MS;
+    let cursor = 0;
+
+    const worker = async () => {
+      while (cursor < pending.length && Date.now() < deadline) {
+        const row = pending[cursor++];
+        try {
+          genresByKey.set(rowKey(row), await lookupGenres(row.mediaType as PreferredMediaType, row.tmdbId));
+        } catch (error) {
+          console.error(`Error fetching genres for ${row.mediaType} ${row.tmdbId}:`, error);
+        }
+      }
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.all(Array.from({ length: Math.min(FETCH_CONCURRENCY, pending.length) }, worker)),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, FETCH_BUDGET_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    cursor = pending.length;
+
+    if (pending.length > 0 && genresByKey.size === 0) {
+      return NextResponse.json({ error: "Could not load genre data" }, { status: 502 });
+    }
+
+    const enrich = (rows: Row[]): ContentItem[] =>
+      rows
+        .filter((row) => isMediaType(row.mediaType))
+        .map((row) => ({
+          tmdbId: row.tmdbId,
+          mediaType: row.mediaType as PreferredMediaType,
+          genreIds: genresByKey.get(rowKey(row)) ?? [],
+          createdAt: row.createdAt,
+          rating: row.rating,
+        }));
+
+    const behavior: BehaviorData = {
+      favorites: enrich(favorites),
+      reviews: enrich(reviews),
+      playlistItems: enrich(playlistItems),
+      recentlyViewed: enrich(recentlyViewed),
     };
 
-    const favoriteGenres = calculateGenrePreferences(behaviorData);
-    const preferredTypes = calculatePreferredTypes(behaviorData);
+    // Read after the lookups so an edit made meanwhile is respected.
+    const existing = await db.userPreferences.findUnique({ where: { userId: user.id } });
+    const next = mergePreferences(existing, behavior);
 
-    // Update preferences
+    const unchanged =
+      existing &&
+      next.favoriteGenres.join() === (existing.favoriteGenres ?? []).join() &&
+      next.preferredTypes.join() === (existing.preferredTypes ?? []).join();
+    if (unchanged || (!existing && next.favoriteGenres.length === 0)) {
+      return NextResponse.json({ success: true, preferences: existing });
+    }
+
     const preferences = await db.userPreferences.upsert({
       where: { userId: user.id },
-      create: {
-        userId: user.id,
-        favoriteGenres,
-        preferredTypes,
-        onboardingCompleted: true,
-      },
-      update: {
-        favoriteGenres,
-        preferredTypes,
-        updatedAt: new Date(),
-      },
+      create: { userId: user.id, ...next },
+      update: { ...next, updatedAt: new Date() },
     });
 
     return NextResponse.json({ success: true, preferences });
   } catch (error) {
     console.error("Recalculate preferences API error:", error);
-    const errorMessage = error instanceof Error ? error.message : "Failed to recalculate preferences";
-    return NextResponse.json(
-      { error: errorMessage },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Failed to recalculate preferences" }, { status: 500 });
   }
 }
-

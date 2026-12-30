@@ -25,6 +25,7 @@ export default function RootLayout({
     <ClerkProvider
       afterSignOutUrl="/browse"
       afterSignInUrl="/browse"
+      signUpFallbackRedirectUrl="/onboarding"
       appearance={{
         baseTheme: dark,
         elements: {

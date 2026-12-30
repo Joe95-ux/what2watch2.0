@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { TMDBMovie, TMDBSeries } from "@/lib/tmdb";
+import { recalculateUserPreferences } from "@/hooks/use-user-preferences";
 
 interface Favorite {
   id: string;
@@ -47,13 +48,6 @@ const removeFavorite = async (tmdbId: number, mediaType: "movie" | "tv"): Promis
     method: "DELETE",
   });
   if (!res.ok) throw new Error("Failed to remove favorite");
-};
-
-// Update preferences after favorite change
-const updatePreferences = async (): Promise<void> => {
-  await fetch("/api/user/preferences/recalculate", {
-    method: "POST",
-  });
 };
 
 export function useFavorites() {
@@ -113,7 +107,7 @@ export function useAddFavorite() {
       await queryClient.invalidateQueries({ queryKey: ["favorites"] });
       
       // Update preferences in the background (don't wait for it)
-      updatePreferences().catch(console.error);
+      recalculateUserPreferences(queryClient).catch(console.error);
       
       // Create activity for liking film
       try {
@@ -167,9 +161,6 @@ export function useRemoveFavorite() {
     onSuccess: async () => {
       // Invalidate to get fresh data
       await queryClient.invalidateQueries({ queryKey: ["favorites"] });
-      
-      // Update preferences in the background (don't wait for it)
-      updatePreferences().catch(console.error);
     },
   });
 }

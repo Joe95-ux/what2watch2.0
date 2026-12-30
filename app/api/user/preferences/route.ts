@@ -1,45 +1,65 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { auth } from "@clerk/nextjs/server";
 import { db } from "@/lib/db";
 import { isReservedUserName } from "@/lib/reserved-user-names";
-import { normalizeDashboardLayout } from "@/lib/dashboard-layout";
+import { pickForTonightCacheTag } from "@/lib/pick-for-tonight/bucket";
+import {
+  parsePreferencesUpdate,
+  resolveGenreConflicts,
+  touchesTaste,
+} from "@/lib/user-preferences-update";
 
-export async function POST(request: NextRequest): Promise<NextResponse<{ success: boolean } | { error: string }>> {
+function isUniqueViolation(error: unknown) {
+  return (error as { code?: string } | null)?.code === "P2002";
+}
+
+type ClerkUser = {
+  username?: string | null;
+  first_name?: string | null;
+  last_name?: string | null;
+  image_url?: string | null;
+  primary_email_address_id?: string | null;
+  email_addresses?: { id?: string; email_address?: string }[];
+};
+
+export async function POST(
+  request: NextRequest
+): Promise<NextResponse<{ success: boolean; preferences: unknown } | { error: string }>> {
   try {
     const { userId } = await auth();
 
     if (!userId) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { favoriteGenres, preferredTypes, onboardingCompleted, selectedProviders, primaryColor, dashboardLayout } = body;
-    const layoutOnly =
-      dashboardLayout !== undefined &&
-      favoriteGenres === undefined &&
-      preferredTypes === undefined &&
-      onboardingCompleted === undefined &&
-      selectedProviders === undefined &&
-      primaryColor === undefined;
+    const body = await request.json().catch(() => null);
+    const parsed = parsePreferencesUpdate(body);
+    if (parsed.ok === false) {
+      return NextResponse.json({ error: parsed.error }, { status: 400 });
+    }
 
     // Find or create user
     let user = await db.user.findUnique({
       where: { clerkId: userId },
+      include: { preferences: true },
     });
 
     if (!user) {
-      // Create user if doesn't exist
-      const clerkUser = await fetch(`https://api.clerk.com/v1/users/${userId}`, {
+      const clerkResponse = await fetch(`https://api.clerk.com/v1/users/${userId}`, {
         headers: {
           Authorization: `Bearer ${process.env.CLERK_SECRET_KEY}`,
         },
-      }).then((res) => res.json());
+      });
+      if (!clerkResponse.ok) {
+        console.error("Preferences API: Clerk lookup failed with status", clerkResponse.status);
+        return NextResponse.json({ error: "Could not load your account. Please try again." }, { status: 502 });
+      }
+      const clerkUser = (await clerkResponse.json()) as ClerkUser;
 
       const username = clerkUser.username || null;
-      const displayName = clerkUser.username || clerkUser.first_name || null;
+      const fullName = [clerkUser.first_name, clerkUser.last_name].filter(Boolean).join(" ");
+      const displayName = fullName || username;
       if (isReservedUserName(username) || isReservedUserName(displayName)) {
         return NextResponse.json(
           { error: "Username or display name is not allowed. Please choose a different name." },
@@ -47,62 +67,59 @@ export async function POST(request: NextRequest): Promise<NextResponse<{ success
         );
       }
 
-      user = await db.user.create({
-        data: {
-          clerkId: userId,
-          email: clerkUser.email_addresses[0]?.email_address || "",
-          displayName,
-          username,
-          avatarUrl: clerkUser.image_url || null,
-        },
-      });
+      const emails = clerkUser.email_addresses ?? [];
+      const email = emails.find((e) => e.id === clerkUser.primary_email_address_id) ?? emails[0];
+
+      try {
+        user = await db.user.create({
+          data: {
+            clerkId: userId,
+            email: email?.email_address || "",
+            displayName,
+            username,
+            avatarUrl: clerkUser.image_url || null,
+          },
+          include: { preferences: true },
+        });
+      } catch (error) {
+        // The Clerk webhook may have created the user in the meantime.
+        if (!isUniqueViolation(error)) throw error;
+        user = await db.user.findUnique({
+          where: { clerkId: userId },
+          include: { preferences: true },
+        });
+        if (!user) throw error;
+      }
     }
 
-    if (layoutOnly) {
-      const layout = normalizeDashboardLayout(dashboardLayout);
-      await db.userPreferences.upsert({
+    const update = resolveGenreConflicts(parsed.update, user.preferences);
+    const save = () =>
+      db.userPreferences.upsert({
         where: { userId: user.id },
-        create: {
-          userId: user.id,
-          dashboardLayout: layout,
-        },
-        update: {
-          dashboardLayout: layout,
-          updatedAt: new Date(),
-        },
+        create: { userId: user.id, ...update },
+        update: { ...update, updatedAt: new Date() },
       });
-      return NextResponse.json({ success: true });
+
+    let preferences;
+    try {
+      preferences = await save();
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      preferences = await save();
     }
 
-    // Update or create preferences
-    await db.userPreferences.upsert({
-      where: { userId: user.id },
-      create: {
-        userId: user.id,
-        favoriteGenres: favoriteGenres || [],
-        preferredTypes: preferredTypes || [],
-        onboardingCompleted: onboardingCompleted ?? false,
-        selectedProviders: selectedProviders || [],
-        primaryColor: primaryColor || "emerald",
-      },
-      update: {
-        favoriteGenres: favoriteGenres || [],
-        preferredTypes: preferredTypes || [],
-        onboardingCompleted: onboardingCompleted ?? false,
-        selectedProviders: selectedProviders !== undefined ? selectedProviders : undefined,
-        primaryColor: primaryColor !== undefined ? primaryColor : undefined,
-        updatedAt: new Date(),
-      },
-    });
+    if (touchesTaste(update)) {
+      try {
+        revalidateTag(pickForTonightCacheTag(user.id), { expire: 0 });
+      } catch (error) {
+        console.error("Could not refresh cached picks:", error);
+      }
+    }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, preferences });
   } catch (error) {
     console.error("Preferences API error:", error);
-    const errorMessage = error instanceof Error ? error.message : "Failed to save preferences";
-    return NextResponse.json(
-      { error: errorMessage },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Failed to save preferences" }, { status: 500 });
   }
 }
 
@@ -111,10 +128,7 @@ export async function GET(): Promise<NextResponse<{ preferences: unknown } | { e
     const { userId } = await auth();
 
     if (!userId) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const user = await db.user.findUnique({
@@ -123,10 +137,7 @@ export async function GET(): Promise<NextResponse<{ preferences: unknown } | { e
     });
 
     if (!user) {
-      return NextResponse.json(
-        { error: "User not found" },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     return NextResponse.json({
@@ -134,11 +145,6 @@ export async function GET(): Promise<NextResponse<{ preferences: unknown } | { e
     });
   } catch (error) {
     console.error("Get preferences API error:", error);
-    const errorMessage = error instanceof Error ? error.message : "Failed to fetch preferences";
-    return NextResponse.json(
-      { error: errorMessage },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Failed to fetch preferences" }, { status: 500 });
   }
 }
-

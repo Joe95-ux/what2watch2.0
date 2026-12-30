@@ -5,7 +5,7 @@ export default function Page() {
     <SignUp 
       routing="path"
       path="/sign-up"
-      afterSignUpUrl="/onboarding"
+      fallbackRedirectUrl="/onboarding"
       signInUrl="/sign-in"
     />
   );

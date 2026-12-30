@@ -280,6 +280,7 @@ export async function buildLightPool(
     await addDiscoveryCandidates(byId, {
       userId: user.id,
       favoriteGenres,
+      dislikedGenres,
       preferredTypes: effectivePreferredTypes,
       excluded,
     });

@@ -47,6 +47,7 @@ import { isReservedUserName } from "@/lib/reserved-user-names";
 import { SettingsLinksSection } from "@/components/settings/settings-links-section";
 import { SettingsYoutubeVisibilitySection } from "@/components/settings/settings-youtube-visibility-section";
 import { SettingsBillingSection } from "@/components/settings/settings-billing-section";
+import { SettingsPreferencesSection, type SettingsPreferences } from "@/components/settings/settings-preferences-section";
 import { useUserPreferences } from "@/hooks/use-user-preferences";
 
 interface SettingsContentProps {
@@ -64,10 +65,7 @@ interface SettingsContentProps {
     aiChatQuestionCount: number;
     aiChatMaxQuestions: number;
   };
-  preferences: {
-    favoriteGenres: number[];
-    onboardingCompleted: boolean;
-  } | null;
+  preferences: SettingsPreferences | null;
   activitySettings: {
     activityVisibility: string;
     showRatingsInActivity: boolean;
@@ -256,12 +254,6 @@ export default function SettingsContent({
     } finally {
       setIsSavingAccount(false);
     }
-  };
-
-  const handleStartOnboarding = () => {
-    // Navigate to onboarding without changing preferences so the user can update
-    // or skip. Skipping in "update" mode will preserve existing preferences.
-    router.push("/onboarding?update=1");
   };
 
   const handleActivitySettingsChange = async (updates: Partial<typeof activitySettings>) => {
@@ -495,42 +487,7 @@ export default function SettingsContent({
 
             {/* Preferences Section */}
             {activeSection === "preferences" && (
-              <div className="space-y-6">
-                <div>
-                  <h2 className="text-2xl font-semibold mb-2">Preferences</h2>
-                  <p className="text-muted-foreground">Customize your content recommendations and experience</p>
-                </div>
-                <Separator />
-                <div className="space-y-6">
-                  <div>
-                    <Label className="text-sm font-medium mb-2 block">Personalization</Label>
-                    <p className="text-sm text-muted-foreground mb-4">
-                      {preferences?.onboardingCompleted
-                        ? "You have completed onboarding. You can restart it to update your preferences."
-                        : "Complete onboarding to get personalized recommendations."}
-                    </p>
-                    <Button
-                      onClick={handleStartOnboarding}
-                      disabled={isLoading}
-                      className="bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 text-white cursor-pointer"
-                    >
-                      <Sparkles className="h-4 w-4 mr-2" />
-                      {preferences?.onboardingCompleted
-                        ? "Update Preferences"
-                        : "Start Onboarding"}
-                    </Button>
-                  </div>
-                  {preferences && preferences.favoriteGenres.length > 0 && (
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Favorite Genres</Label>
-                      <p className="text-sm text-muted-foreground">
-                        {preferences.favoriteGenres.length} genre
-                        {preferences.favoriteGenres.length !== 1 ? "s" : ""} selected
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
+              <SettingsPreferencesSection initial={preferences} />
             )}
 
             {/* Activity Privacy Section */}
@@ -658,10 +615,6 @@ export default function SettingsContent({
                                 headers: { "Content-Type": "application/json" },
                                 body: JSON.stringify({
                                   primaryColor: value,
-                                  favoriteGenres: userPreferences?.favoriteGenres || [],
-                                  preferredTypes: userPreferences?.preferredTypes || [],
-                                  selectedProviders: userPreferences?.selectedProviders || [],
-                                  onboardingCompleted: userPreferences?.onboardingCompleted ?? false,
                                 }),
                               });
                               if (!response.ok) throw new Error("Failed to save");

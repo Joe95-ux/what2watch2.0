@@ -43,7 +43,7 @@ import { Button } from "../ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useYouTubeChannels } from "@/hooks/use-youtube-channels";
 import { useWatchProviders } from "@/hooks/use-watch-providers";
-import { useUserPreferences } from "@/hooks/use-user-preferences";
+import { useLiveContentPreferences, useUserPreferences } from "@/hooks/use-user-preferences";
 import { YouTubeProfileSkeleton } from "./youtube-profile-skeleton";
 import { getChannelProfilePath } from "@/lib/channel-path";
 import StreamingServiceRow from "./streaming-service-row";
@@ -53,7 +53,11 @@ interface BrowseContentProps {
   preferredTypes?: ("movie" | "tv")[];
 }
 
-export default function BrowseContent({ favoriteGenres = [], preferredTypes = ["movie", "tv"] }: BrowseContentProps = {}) {
+export default function BrowseContent({
+  favoriteGenres: initialGenres = [],
+  preferredTypes: initialTypes = ["movie", "tv"],
+}: BrowseContentProps = {}) {
+  const { favoriteGenres, preferredTypes } = useLiveContentPreferences(initialGenres, initialTypes);
   const { user } = useUser();
   const displayName = user?.username || user?.fullName || user?.firstName || "You";
   
@@ -345,11 +349,12 @@ export default function BrowseContent({ favoriteGenres = [], preferredTypes = ["
   // Track seen items to reduce duplicates - use separate sets for each section
   // to prevent filters from affecting other sections
   const filterUnique = (items: (TMDBMovie | TMDBSeries)[], limit?: number) => {
-    const seenIds = new Set<number>();
+    const seenIds = new Set<string>();
     const source = limit ? items.slice(0, limit) : items;
     return source.filter((item) => {
-      if (seenIds.has(item.id)) return false;
-      seenIds.add(item.id);
+      const key = `${"title" in item ? "movie" : "tv"}-${item.id}`;
+      if (seenIds.has(key)) return false;
+      seenIds.add(key);
       return true;
     });
   };

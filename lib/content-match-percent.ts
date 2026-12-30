@@ -1,4 +1,5 @@
 /** Shared 55–98 match % scale for watching cards and Pick for Tonight. */
+import { countGenreOverlap } from "@/lib/user-preferences";
 
 export function clampMatchPercent(value: number): number {
   return Math.max(55, Math.min(98, Math.round(value)));
@@ -41,12 +42,12 @@ export function calculateContentMatchPercent(input: ContentMatchInput): number {
   let score = 60;
 
   if (favoriteGenres.length > 0 && genreIds.length > 0) {
-    const overlap = genreIds.filter((id) => favoriteGenres.includes(id)).length;
+    const overlap = countGenreOverlap(genreIds, favoriteGenres, mediaType);
     score += Math.min(24, overlap * 10);
   }
 
   if (dislikedGenres.length > 0 && genreIds.length > 0) {
-    const badOverlap = genreIds.filter((id) => dislikedGenres.includes(id)).length;
+    const badOverlap = countGenreOverlap(genreIds, dislikedGenres, mediaType, "disliked");
     score -= badOverlap * 16;
   }
 

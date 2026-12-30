@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { usePopularMovies, useNowPlayingMovies, usePersonalizedContent, useMoviesByGenre } from "@/hooks/use-movies";
 import { useMovieGenres } from "@/hooks/use-genres";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useLiveContentPreferences } from "@/hooks/use-user-preferences";
 import ContentRow from "./content-row";
 import HeroSection from "./hero-section";
 import RecentlyViewed from "./recently-viewed";
@@ -14,7 +15,8 @@ interface MoviesContentProps {
   preferredTypes: ("movie" | "tv")[];
 }
 
-export default function MoviesContent({ favoriteGenres, preferredTypes }: MoviesContentProps) {
+export default function MoviesContent({ favoriteGenres: initialGenres, preferredTypes }: MoviesContentProps) {
+  const { favoriteGenres } = useLiveContentPreferences(initialGenres, preferredTypes);
   const isMobile = useIsMobile();
   // Fetch all data with TanStack Query
   const { data: popularMovies = [], isLoading: isLoadingPopularMovies } = usePopularMovies(1);
@@ -22,7 +24,7 @@ export default function MoviesContent({ favoriteGenres, preferredTypes }: Movies
   // Filter personalized content to only movies
   const { data: allPersonalized = [], isLoading: isLoadingPersonalized } = usePersonalizedContent(
     favoriteGenres,
-    preferredTypes.length > 0 ? preferredTypes.filter(t => t === "movie") : ["movie"]
+    ["movie"]
   );
   const personalizedMovies = useMemo(
     () =>

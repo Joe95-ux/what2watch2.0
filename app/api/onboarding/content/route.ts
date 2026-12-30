@@ -9,135 +9,113 @@ import {
   TMDBMovie,
   TMDBSeries,
 } from "@/lib/tmdb";
+import { dedupeCandidates, interleave, isOnboardingCandidate, ONBOARDING_PHASES } from "@/lib/onboarding-content";
 
-// Genre IDs for diverse content selection
-const GENRE_IDS = [28, 12, 35, 18, 27, 878, 53, 10749, 80, 16, 14, 36];
+type OnboardingItem = (TMDBMovie & { type: "movie" }) | (TMDBSeries & { type: "tv" });
 
-// Fallback content if API fails
-const getFallbackContent = (): Array<(TMDBMovie & { type: "movie" }) | (TMDBSeries & { type: "tv" })> => {
-  // Return empty array - component will handle gracefully
-  return [];
-};
+// Genres that popular and top-rated lists tend to underrepresent.
+const DIVERSE_MOVIE_GENRES = [27, 10749, 99, 16, 14, 36, 37, 10402];
+const DIVERSE_TV_GENRES = [10765, 9648, 10764, 10751, 80, 10768, 99, 35];
 
-export async function GET(request: NextRequest): Promise<NextResponse<{ results: Array<(TMDBMovie & { type: "movie" }) | (TMDBSeries & { type: "tv" })> } | { error: string }>> {
+const POOL_PER_TYPE = 30;
+const TIMEOUT_MS = 15000;
+
+type Source = Promise<OnboardingItem[]>;
+
+const movies = (request: Promise<{ results: TMDBMovie[] }>, minVotes: number, limit = 20): Source =>
+  request.then((res) =>
+    (res.results ?? [])
+      .map((m) => ({ ...m, type: "movie" as const }))
+      .filter((m) => isOnboardingCandidate(m, minVotes))
+      .slice(0, limit)
+  );
+
+const shows = (request: Promise<{ results: TMDBSeries[] }>, minVotes: number, limit = 20): Source =>
+  request.then((res) =>
+    (res.results ?? [])
+      .map((t) => ({ ...t, type: "tv" as const }))
+      .filter((t) => isOnboardingCandidate(t, minVotes))
+      .slice(0, limit)
+  );
+
+function sourcesFor(phase: number): Source[] {
+  if (phase === 1) {
+    return [1, 2, 3].flatMap((page) => [
+      movies(getPopularMovies(page), 200),
+      shows(getPopularTV(page), 100),
+    ]);
+  }
+  if (phase === 2) {
+    return [1, 2].flatMap((page) => [
+      movies(getTopRatedMovies(page), 1000),
+      shows(getTopRatedTV(page), 500),
+    ]);
+  }
+  const discover = { page: 1, sortBy: "popularity.desc", minRating: 6.5 };
+  return [
+    ...DIVERSE_MOVIE_GENRES.map((genre) =>
+      movies(discoverMovies({ ...discover, genre, minVoteCount: 500 }), 500, 6)
+    ),
+    ...DIVERSE_TV_GENRES.map((genre) =>
+      shows(discoverTV({ ...discover, genre, minVoteCount: 150 }), 150, 6)
+    ),
+  ];
+}
+
+/** Takes one title from each source in turn so no single genre fills the pool. */
+function roundRobin(groups: OnboardingItem[][]): OnboardingItem[] {
+  const longest = Math.max(0, ...groups.map((g) => g.length));
+  const result: OnboardingItem[] = [];
+  for (let i = 0; i < longest; i++) {
+    for (const group of groups) if (group[i]) result.push(group[i]);
+  }
+  return result;
+}
+
+function unavailable() {
+  return NextResponse.json(
+    { results: [], error: "Could not load titles right now" },
+    { status: 503, headers: { "Cache-Control": "no-store" } }
+  );
+}
+
+export async function GET(request: NextRequest) {
+  const phase = Number(request.nextUrl.searchParams.get("phase") || "1");
+  if (!Number.isInteger(phase) || phase < 1 || phase > ONBOARDING_PHASES) {
+    return NextResponse.json({ error: "Invalid phase" }, { status: 400 });
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const searchParams = request.nextUrl.searchParams;
-    const phase = parseInt(searchParams.get("phase") || "1", 10);
-
-    // Add timeout wrapper
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      setTimeout(() => reject(new Error("Request timeout")), 20000); // 20 second total timeout
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Request timeout")), TIMEOUT_MS);
     });
+    const settled = await Promise.allSettled(sourcesFor(phase).map((source) => Promise.race([source, timeout])));
+    const groups = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
 
-    const fetchPromise = (async () => {
-      let results: Array<(TMDBMovie & { type: "movie" }) | (TMDBSeries & { type: "tv" })> = [];
+    const pool = dedupeCandidates(roundRobin(groups));
+    const moviePool = pool.filter((item) => item.type === "movie").slice(0, POOL_PER_TYPE);
+    const tvPool = pool.filter((item) => item.type === "tv").slice(0, POOL_PER_TYPE);
+    const results = interleave<OnboardingItem>(moviePool, tvPool);
 
-      if (phase === 1) {
-        // Popular movies and TV shows
-        const [movies, tv] = await Promise.all([
-          getPopularMovies(1),
-          getPopularTV(1),
-        ]);
-
-        const mixed: Array<(TMDBMovie & { type: "movie" }) | (TMDBSeries & { type: "tv" })> = [
-          ...movies.results.slice(0, 10).map((m) => ({ ...m, type: "movie" as const })),
-          ...tv.results.slice(0, 10).map((t) => ({ ...t, type: "tv" as const })),
-        ];
-
-        results = shuffleAndDiversify(mixed);
-      } else if (phase === 2) {
-        // Top rated content
-        const [movies, tv] = await Promise.all([
-          getTopRatedMovies(1),
-          getTopRatedTV(1),
-        ]);
-
-        const mixed: Array<(TMDBMovie & { type: "movie" }) | (TMDBSeries & { type: "tv" })> = [
-          ...movies.results.slice(0, 10).map((m) => ({ ...m, type: "movie" as const })),
-          ...tv.results.slice(0, 10).map((t) => ({ ...t, type: "tv" as const })),
-        ];
-
-        results = shuffleAndDiversify(mixed);
-      } else if (phase === 3) {
-        // Diverse genres - fetch from different genres
-        const genrePromises = GENRE_IDS.slice(0, 6).map(async (genreId) => {
-          const [movies, tv] = await Promise.all([
-            discoverMovies({ genre: genreId, page: 1, sortBy: "popularity.desc" }),
-            discoverTV({ genre: genreId, page: 1, sortBy: "popularity.desc" }),
-          ]);
-
-          return [
-            ...movies.results.slice(0, 2).map((m) => ({ ...m, type: "movie" as const })),
-            ...tv.results.slice(0, 2).map((t) => ({ ...t, type: "tv" as const })),
-          ];
-        });
-
-        const genreResults = await Promise.all(genrePromises);
-        const flat = genreResults.flat();
-        results = shuffleAndDiversify(flat);
-      }
-
-      // Limit to 20 items per phase
-      return results.slice(0, 20);
-    })();
-
-    let results: Array<(TMDBMovie & { type: "movie" }) | (TMDBSeries & { type: "tv" })>;
-    
-    try {
-      results = await Promise.race([fetchPromise, timeoutPromise]);
-    } catch (error) {
-      console.warn("TMDB API failed or timed out, using fallback:", error);
-      results = getFallbackContent();
+    if (results.length === 0) {
+      console.error("Onboarding content API: no titles available for phase", phase);
+      return unavailable();
     }
 
+    const complete = groups.length === settled.length && moviePool.length > 0 && tvPool.length > 0;
     return NextResponse.json(
       { results },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400',
+          "Cache-Control": complete ? "public, s-maxage=3600, stale-while-revalidate=86400" : "no-store",
         },
       }
     );
   } catch (error) {
     console.error("Onboarding content API error:", error);
-    // Return empty results on error - component will handle gracefully
-    return NextResponse.json(
-      { results: [] },
-      {
-        status: 200,
-        headers: {
-          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=3600',
-        },
-      }
-    );
+    return unavailable();
+  } finally {
+    clearTimeout(timer);
   }
-}
-
-// Helper to shuffle and ensure genre diversity
-function shuffleAndDiversify<T extends { genre_ids?: number[] }>(
-  items: T[]
-): T[] {
-  // Shuffle array
-  const shuffled = [...items].sort(() => Math.random() - 0.5);
-
-  // Try to ensure we have diverse genres
-  const seenGenres = new Set<number>();
-  const prioritized: T[] = [];
-  const rest: T[] = [];
-
-  shuffled.forEach((item) => {
-    if (item.genre_ids && item.genre_ids.length > 0) {
-      const hasNewGenre = item.genre_ids.some((id) => !seenGenres.has(id));
-      if (hasNewGenre) {
-        prioritized.push(item);
-        item.genre_ids.forEach((id) => seenGenres.add(id));
-      } else {
-        rest.push(item);
-      }
-    } else {
-      rest.push(item);
-    }
-  });
-
-  return [...prioritized, ...rest];
 }

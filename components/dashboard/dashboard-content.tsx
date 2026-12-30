@@ -260,9 +260,6 @@ export default function DashboardContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           selectedProviders: providerIds,
-          favoriteGenres: preferences?.favoriteGenres || [],
-          preferredTypes: preferences?.preferredTypes || [],
-          onboardingCompleted: preferences?.onboardingCompleted ?? false,
         }),
       });
       

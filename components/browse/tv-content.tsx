@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { usePopularTV, useOnTheAirTV, useTVByGenre, usePersonalizedContent } from "@/hooks/use-movies";
 import { useTVGenres } from "@/hooks/use-genres";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useLiveContentPreferences } from "@/hooks/use-user-preferences";
 import ContentRow from "./content-row";
 import HeroSection from "./hero-section";
 import RecentlyViewed from "./recently-viewed";
@@ -14,7 +15,8 @@ interface TVContentProps {
   preferredTypes: ("movie" | "tv")[];
 }
 
-export default function TVContent({ favoriteGenres, preferredTypes }: TVContentProps) {
+export default function TVContent({ favoriteGenres: initialGenres, preferredTypes }: TVContentProps) {
+  const { favoriteGenres } = useLiveContentPreferences(initialGenres, preferredTypes);
   const isMobile = useIsMobile();
   // Fetch all data with TanStack Query
   const { data: popularTV = [], isLoading: isLoadingPopularTV } = usePopularTV(1);
@@ -22,7 +24,7 @@ export default function TVContent({ favoriteGenres, preferredTypes }: TVContentP
   // Filter personalized content to only TV shows
   const { data: allPersonalized = [], isLoading: isLoadingPersonalized } = usePersonalizedContent(
     favoriteGenres,
-    preferredTypes.length > 0 ? preferredTypes.filter(t => t === "tv") : ["tv"]
+    ["tv"]
   );
   const personalizedTV = useMemo(
     () =>

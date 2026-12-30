@@ -411,6 +411,14 @@ export async function getPersonImages(personId: number): Promise<TMDBPersonImage
 }
 
 /**
+ * Get only the genre IDs for a movie or TV show
+ */
+export async function getContentGenreIds(mediaType: "movie" | "tv", id: number): Promise<number[]> {
+  const data = await fetchTMDB<{ genres?: TMDBGenre[] }>(`/${mediaType}/${id}`);
+  return (data.genres ?? []).map((genre) => genre.id);
+}
+
+/**
  * Get movie details
  */
 export async function getMovieDetails(movieId: number): Promise<TMDBMovie & { genres: TMDBGenre[]; runtime: number; budget: number; revenue: number; external_ids?: { imdb_id?: string | null } }> {
@@ -524,6 +532,8 @@ export async function getWatchProvidersList(
 export async function discoverMovies(filters: {
   page?: number;
   genre?: number | number[];
+  /** Match any listed genre instead of all of them. */
+  matchAnyGenre?: boolean;
   year?: number;
   yearFrom?: number;
   yearTo?: number;
@@ -548,7 +558,7 @@ export async function discoverMovies(filters: {
     if (movieGenres.ids.length === 0) {
       return { page: filters.page || 1, results: [], total_pages: 0, total_results: 0 };
     }
-    params.with_genres = movieGenres.ids.join(movieGenres.or ? "|" : ",");
+    params.with_genres = movieGenres.ids.join(movieGenres.or || filters.matchAnyGenre ? "|" : ",");
   }
   // Handle year range or single year
   if (filters.yearFrom || filters.yearTo) {
@@ -591,6 +601,8 @@ export async function discoverMovies(filters: {
 export async function discoverTV(filters: {
   page?: number;
   genre?: number | number[];
+  /** Match any listed genre instead of all of them. */
+  matchAnyGenre?: boolean;
   year?: number;
   yearFrom?: number;
   yearTo?: number;
@@ -615,7 +627,7 @@ export async function discoverTV(filters: {
     if (tvGenres.ids.length === 0) {
       return { page: filters.page || 1, results: [], total_pages: 0, total_results: 0 };
     }
-    params.with_genres = tvGenres.ids.join(tvGenres.or ? "|" : ",");
+    params.with_genres = tvGenres.ids.join(tvGenres.or || filters.matchAnyGenre ? "|" : ",");
   }
   // Handle year range or single year
   if (filters.yearFrom || filters.yearTo) {

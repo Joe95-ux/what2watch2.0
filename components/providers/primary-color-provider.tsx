@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect } from "react";
-import { useUserPreferences } from "@/hooks/use-user-preferences";
+import { useSyncUserPreferencesWithAuth, useUserPreferences } from "@/hooks/use-user-preferences";
 
 export function PrimaryColorProvider() {
+  useSyncUserPreferencesWithAuth();
   const { data: preferences } = useUserPreferences();
 
   useEffect(() => {

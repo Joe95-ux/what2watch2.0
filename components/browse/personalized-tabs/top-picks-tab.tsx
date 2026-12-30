@@ -1,101 +1,69 @@
 "use client";
 
 import { useState, useMemo, useRef, useEffect } from "react";
+import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePersonalizedContent } from "@/hooks/use-movies";
 import { useUser } from "@clerk/nextjs";
 import { useClerk } from "@clerk/nextjs";
-import { useUserPreferences } from "@/hooks/use-user-preferences";
+import { recalculateUserPreferences, useUserPreferences } from "@/hooks/use-user-preferences";
 import { useFavorites } from "@/hooks/use-favorites";
 import MoreLikeThisCard from "@/components/browse/more-like-this-card";
 import { MoreLikeThisCardSkeleton } from "@/components/skeletons/more-like-this-card-skeleton";
 import { Button } from "@/components/ui/button";
 import { GroupedPagination } from "@/components/ui/pagination";
-import { TMDBMovie, TMDBSeries } from "@/lib/tmdb";
+import { effectivePreferredTypes, onboardingHref } from "@/lib/user-preferences";
 import { toast } from "sonner";
 
 const ITEMS_PER_PAGE = 24;
+const RETURN_TO = "/browse/personalized?tab=top-picks";
+
+function TopPicksSkeleton() {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+      {Array.from({ length: 24 }).map((_, i) => (
+        <MoreLikeThisCardSkeleton key={i} />
+      ))}
+    </div>
+  );
+}
 
 export function TopPicksTab() {
-  const { isSignedIn } = useUser();
+  const { isSignedIn, isLoaded } = useUser();
   const { openSignIn } = useClerk();
   const queryClient = useQueryClient();
   const [currentPage, setCurrentPage] = useState(1);
   const recalcTriggeredRef = useRef(false);
-  const [isRecalculating, setIsRecalculating] = useState(false);
-  const { data: preferences, isLoading: isLoadingPreferences } = useUserPreferences();
-  const { data: favorites = [] } = useFavorites();
+  const [recalcDone, setRecalcDone] = useState(false);
+  const preferencesQuery = useUserPreferences();
+  const preferences = preferencesQuery.data;
+  const { data: favorites = [], isLoading: isLoadingFavorites } = useFavorites();
 
-  // Normalize favoriteGenres - handle Extended JSON format from MongoDB
-  const normalizeGenres = (genres: unknown[]): number[] => {
-    return genres
-      .map((g) => {
-        // Handle Extended JSON format: {"$numberLong":"18"} or {"$numberInt":"18"}
-        if (typeof g === "object" && g !== null) {
-          const obj = g as Record<string, unknown>;
-          if ("$numberLong" in obj && typeof obj.$numberLong === "string") {
-            return Number.parseInt(obj.$numberLong, 10);
-          }
-          if ("$numberInt" in obj && typeof obj.$numberInt === "string") {
-            return Number.parseInt(obj.$numberInt, 10);
-          }
-        }
-        // Handle regular numbers or string numbers
-        if (typeof g === "number") return g;
-        if (typeof g === "string") {
-          const parsed = Number.parseInt(g, 10);
-          return Number.isNaN(parsed) ? null : parsed;
-        }
-        return null;
-      })
-      .filter((g): g is number => g !== null && !Number.isNaN(g));
-  };
+  const favoriteGenres = useMemo(() => preferences?.favoriteGenres ?? [], [preferences]);
+  const preferredTypes = useMemo(() => effectivePreferredTypes(preferences?.preferredTypes), [preferences]);
 
-  const favoriteGenres = useMemo(() => {
-    if (!preferences?.favoriteGenres) return [];
-    return normalizeGenres(preferences.favoriteGenres as unknown[]);
-  }, [preferences]);
+  // Users with favorites but no genres yet get preferences derived from their activity.
+  const needsRecalc =
+    Boolean(isSignedIn) &&
+    preferencesQuery.isSuccess &&
+    favoriteGenres.length === 0 &&
+    favorites.length > 0;
 
-  const preferredTypes = useMemo(() => {
-    return (preferences?.preferredTypes || []) as ("movie" | "tv")[];
-  }, [preferences]);
-
-  // When user has completed onboarding and has favorites but no genre preferences yet,
-  // recalculate preferences from their favorites so Top Picks can show content.
   useEffect(() => {
-    if (
-      !isSignedIn ||
-      !preferences?.onboardingCompleted ||
-      favoriteGenres.length > 0 ||
-      favorites.length === 0 ||
-      recalcTriggeredRef.current
-    ) {
-      return;
-    }
+    if (!needsRecalc || recalcTriggeredRef.current) return;
     recalcTriggeredRef.current = true;
-    setIsRecalculating(true);
-    fetch("/api/user/preferences/recalculate", { method: "POST" })
-      .then((res) => {
-        if (res.ok) return queryClient.invalidateQueries({ queryKey: ["user-preferences"] });
-      })
-      .finally(() => setIsRecalculating(false));
-  }, [
-    isSignedIn,
-    preferences?.onboardingCompleted,
-    favoriteGenres.length,
-    favorites.length,
-    queryClient,
-  ]);
+    recalculateUserPreferences(queryClient)
+      .catch((error) => console.error(error))
+      .finally(() => setRecalcDone(true));
+  }, [needsRecalc, queryClient]);
 
-  const { data: personalizedData, isLoading } = usePersonalizedContent(
-    favoriteGenres,
-    preferredTypes.length > 0 ? preferredTypes : ["movie", "tv"]
-  );
+  const personalizedQuery = usePersonalizedContent(favoriteGenres, preferredTypes);
+  const personalizedData = personalizedQuery.data;
 
   // Personalized data is a flat array of TMDBMovie | TMDBSeries
   const allItems = useMemo(() => {
     if (!personalizedData || !Array.isArray(personalizedData)) return [];
-    
+
     return personalizedData.map((item) => {
       // Determine type based on whether item has 'title' (movie) or 'name' (tv)
       const type: "movie" | "tv" = "title" in item ? "movie" : "tv";
@@ -104,9 +72,11 @@ export function TopPicksTab() {
   }, [personalizedData]);
 
   const totalPages = Math.ceil(allItems.length / ITEMS_PER_PAGE);
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-  const endIndex = startIndex + ITEMS_PER_PAGE;
-  const paginatedItems = allItems.slice(startIndex, endIndex);
+  const page = Math.min(currentPage, Math.max(totalPages, 1));
+  const startIndex = (page - 1) * ITEMS_PER_PAGE;
+  const paginatedItems = allItems.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+
+  if (!isLoaded) return <TopPicksSkeleton />;
 
   // Show message for unauthenticated users
   if (!isSignedIn) {
@@ -121,7 +91,7 @@ export function TopPicksTab() {
             toast.info("Sign in to get personalized top picks.");
             if (openSignIn) {
               openSignIn({
-                afterSignInUrl: typeof window !== "undefined" ? window.location.href : undefined,
+                fallbackRedirectUrl: typeof window !== "undefined" ? window.location.href : undefined,
               });
             }
           }}
@@ -133,36 +103,68 @@ export function TopPicksTab() {
     );
   }
 
-  // Show skeleton until we know we have or don't have data (avoid flashing "no picks" while loading or recalculating)
   const isWaitingForData =
-    isLoading ||
-    isRecalculating ||
-    isLoadingPreferences ||
-    (favoriteGenres.length === 0 && favorites.length > 0);
+    preferencesQuery.isLoading ||
+    personalizedQuery.isLoading ||
+    (favoriteGenres.length === 0 && isLoadingFavorites) ||
+    (needsRecalc && !recalcDone);
 
-  if (isWaitingForData) {
+  if (isWaitingForData) return <TopPicksSkeleton />;
+
+  const failedQuery = preferencesQuery.isError && !preferences
+    ? preferencesQuery
+    : personalizedQuery.isError && allItems.length === 0
+      ? personalizedQuery
+      : null;
+
+  if (failedQuery) {
     return (
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
-        {Array.from({ length: 24 }).map((_, i) => (
-          <MoreLikeThisCardSkeleton key={i} />
-        ))}
+      <div className="text-center py-12 space-y-4">
+        <p className="text-muted-foreground">We couldn&apos;t load your top picks.</p>
+        <Button
+          variant="outline"
+          className="cursor-pointer"
+          disabled={failedQuery.isFetching}
+          onClick={() => void failedQuery.refetch()}
+        >
+          Try again
+        </Button>
       </div>
     );
   }
 
   if (allItems.length === 0) {
+    const hasGenres = favoriteGenres.length > 0;
     return (
       <div className="text-center py-12">
-        <p className="text-muted-foreground">No personalized content available yet.</p>
-        <p className="text-sm text-muted-foreground mt-2">
-          Add items to your favorites to get personalized recommendations.
+        <p className="text-lg font-medium mb-2">No personalized content available yet.</p>
+        <p className="text-sm text-muted-foreground mb-4 max-w-md mx-auto">
+          {hasGenres
+            ? "We couldn't find titles for your current preferences. Try adding a few more genres."
+            : "Tell us what you like, or add titles to your list, to get personalized recommendations."}
         </p>
+        <Button asChild className="cursor-pointer">
+          <Link
+            href={
+              hasGenres
+                ? "/settings?section=preferences"
+                : onboardingHref({ update: preferences?.onboardingCompleted, returnTo: RETURN_TO })
+            }
+          >
+            {hasGenres ? "Edit preferences" : "Set your preferences"}
+          </Link>
+        </Button>
       </div>
     );
   }
 
   return (
     <div>
+      <div className="flex justify-end mb-4">
+        <Button asChild variant="outline" size="sm" className="cursor-pointer">
+          <Link href="/settings?section=preferences">Edit preferences</Link>
+        </Button>
+      </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
         {paginatedItems.map(({ item, type }) => (
           <MoreLikeThisCard key={`${type}-${item.id}`} item={item} type={type} />
@@ -170,7 +172,7 @@ export function TopPicksTab() {
       </div>
 
       <GroupedPagination
-        currentPage={currentPage}
+        currentPage={page}
         totalPages={totalPages}
         onPageChange={setCurrentPage}
         className="mt-8"
@@ -178,4 +180,3 @@ export function TopPicksTab() {
     </div>
   );
 }
-

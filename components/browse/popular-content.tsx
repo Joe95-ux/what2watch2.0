@@ -171,9 +171,6 @@ function PopularContentInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           selectedProviders: providerIds,
-          favoriteGenres: userPreferences?.favoriteGenres || [],
-          preferredTypes: userPreferences?.preferredTypes || [],
-          onboardingCompleted: userPreferences?.onboardingCompleted ?? false,
         }),
       });
       

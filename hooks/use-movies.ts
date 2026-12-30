@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   TMDBMovie,
@@ -5,6 +6,9 @@ import {
   TMDBResponse,
   TMDBTrendingAllItem,
 } from "@/lib/tmdb";
+import { fetchPersonalizedContent, withoutDislikedGenres } from "@/lib/personalized-content";
+import { effectivePreferredTypes } from "@/lib/user-preferences";
+import { useUserPreferences } from "@/hooks/use-user-preferences";
 
 // Query keys
 export const movieQueryKeys = {
@@ -137,84 +141,6 @@ const fetchSearchResults = async (
   }
   const data = await res.json();
   return Array.isArray(data?.results) ? data.results : [];
-};
-
-// Fetch personalized content using multiple genres and preferred types
-const fetchPersonalizedContent = async (
-  favoriteGenres: number[],
-  preferredTypes: ("movie" | "tv")[]
-): Promise<(TMDBMovie | TMDBSeries)[]> => {
-  if (favoriteGenres.length === 0) {
-    console.warn("[PersonalizedContent] No favoriteGenres provided");
-    return [];
-  }
-
-  // Use top 5 genres for diversity; fetch enough per genre to get a large pool after dedupe
-  const topGenres = favoriteGenres.slice(0, 5);
-  const resultsPerGenrePerType = 12;
-  const maxTopPicks = 60;
-  console.log(`[PersonalizedContent] Fetching for genres:`, topGenres, `types:`, preferredTypes);
-
-  const fetchPromises: Promise<(TMDBMovie | TMDBSeries)[]>[] = [];
-
-  for (const genreId of topGenres) {
-    if (preferredTypes.includes("movie")) {
-      fetchPromises.push(
-        fetch(`/api/search?genre=${genreId}&type=movie&sortBy=popularity.desc&page=1`)
-          .then((res) => {
-            if (!res.ok) throw new Error("Failed to fetch personalized movies");
-            return res.json();
-          })
-          .then((data) => {
-            const results = (data.results || []).slice(0, resultsPerGenrePerType);
-            console.log(`[PersonalizedContent] Genre ${genreId} (movie): ${results.length} results`);
-            return results;
-          })
-          .catch((err) => {
-            console.error(`[PersonalizedContent] Error fetching genre ${genreId} (movie):`, err);
-            return [];
-          })
-      );
-    }
-    if (preferredTypes.includes("tv")) {
-      fetchPromises.push(
-        fetch(`/api/search?genre=${genreId}&type=tv&sortBy=popularity.desc&page=1`)
-          .then((res) => {
-            if (!res.ok) throw new Error("Failed to fetch personalized TV");
-            return res.json();
-          })
-          .then((data) => {
-            const results = (data.results || []).slice(0, resultsPerGenrePerType);
-            console.log(`[PersonalizedContent] Genre ${genreId} (tv): ${results.length} results`);
-            return results;
-          })
-          .catch((err) => {
-            console.error(`[PersonalizedContent] Error fetching genre ${genreId} (tv):`, err);
-            return [];
-          })
-      );
-    }
-  }
-
-  const results = await Promise.all(fetchPromises);
-  const combined = results.flat().filter((item): item is TMDBMovie | TMDBSeries => {
-    return item != null && typeof item === "object" && "id" in item;
-  });
-  console.log(`[PersonalizedContent] Combined results: ${combined.length} items`);
-
-  const seen = new Set<string>();
-  const unique = combined.filter((item) => {
-    const type = "title" in item ? "movie" : "tv";
-    const key = `${type}-${item.id}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-
-  const sorted = unique.sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
-  const final = sorted.slice(0, maxTopPicks);
-  console.log(`[PersonalizedContent] Final unique results: ${final.length} items`);
-  return final;
 };
 
 const fetchMoviesByGenre = async (genreId: number, page: number = 1): Promise<TMDBMovie[]> => {
@@ -382,12 +308,21 @@ export function usePersonalizedContent(
   preferredTypes: ("movie" | "tv")[]
 ) {
   // Ensure we have at least one preferred type (default to both if empty)
-  const types: ("movie" | "tv")[] = preferredTypes.length > 0 ? preferredTypes : ["movie", "tv"];
-  
+  const types = effectivePreferredTypes(preferredTypes);
+  const { data: preferences } = useUserPreferences();
+  const dislikedKey = (preferences?.dislikedGenres ?? []).join(",");
+  const select = useCallback(
+    (items: (TMDBMovie | TMDBSeries)[]) =>
+      dislikedKey ? withoutDislikedGenres(items, dislikedKey.split(",").map(Number)) : items,
+    [dislikedKey]
+  );
+
   return useQuery({
     queryKey: ["personalized", favoriteGenres.join(","), types.join(",")],
     queryFn: () => fetchPersonalizedContent(favoriteGenres, types),
+    select,
     enabled: favoriteGenres.length > 0,
+    retry: 1,
     staleTime: 1000 * 60 * 60, // 1 hour (personalized content based on stable user preferences)
     gcTime: 1000 * 60 * 60 * 24, // 24 hours
   });

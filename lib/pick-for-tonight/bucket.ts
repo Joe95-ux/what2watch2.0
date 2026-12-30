@@ -5,5 +5,11 @@ export function getPickForTonightBucket(date = new Date()): string {
   return `${day}-${bucket}`;
 }
 
+export const PICK_FOR_TONIGHT_STORAGE_KEY = "pick-for-tonight-cache-v5";
+
+export function pickForTonightCacheTag(userId: string): string {
+  return `pick-for-tonight:${userId}`;
+}
+
 /** 6 hours — matches bucket length. */
 export const PICK_FOR_TONIGHT_CACHE_SECONDS = 6 * 60 * 60;

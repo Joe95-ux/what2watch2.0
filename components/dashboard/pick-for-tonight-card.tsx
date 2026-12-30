@@ -24,7 +24,7 @@ import { useUser, useClerk } from "@clerk/nextjs";
 import { toast } from "sonner";
 import type { PickForTonightCandidate, PickForTonightResponse } from "@/lib/pick-for-tonight-types";
 import type { DashboardPickDefaults } from "@/lib/dashboard-layout";
-import { getPickForTonightBucket } from "@/lib/pick-for-tonight-bucket";
+import { getPickForTonightBucket, PICK_FOR_TONIGHT_STORAGE_KEY } from "@/lib/pick-for-tonight-bucket";
 import { applyPickPoolRerank, type RerankMode } from "@/lib/pick-for-tonight-scoring";
 import { cn } from "@/lib/utils";
 import { useIsWatched, useQuickWatch, useUnwatch } from "@/hooks/use-viewing-logs";
@@ -52,7 +52,7 @@ function moodRerankOpts(
     previousTmdbId: displayedPick?.tmdbId,
   };
 }
-const PICK_CACHE_KEY = "pick-for-tonight-cache-v5";
+const PICK_CACHE_KEY = PICK_FOR_TONIGHT_STORAGE_KEY;
 
 type PickCachePayload = {
   dayKey: string;

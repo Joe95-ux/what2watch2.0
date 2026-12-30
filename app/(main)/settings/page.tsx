@@ -50,6 +50,8 @@ export default async function SettingsPage() {
       preferences: {
         select: {
           favoriteGenres: true,
+          dislikedGenres: true,
+          preferredTypes: true,
           onboardingCompleted: true,
         },
       },

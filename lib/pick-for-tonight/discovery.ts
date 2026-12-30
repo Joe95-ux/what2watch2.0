@@ -4,6 +4,12 @@ import { hasReliableVoteCount, MIN_RATING_VOTE_COUNT } from "@/lib/rating-qualit
 import type { PickMedia } from "@/lib/pick-for-tonight/media";
 import { candidateId, normMedia } from "@/lib/pick-for-tonight/media";
 import type { LightCandidate, PickReasonCode } from "@/lib/pick-for-tonight/internal-types";
+import {
+  discoveryGenresFor,
+  genreAppliesTo,
+  hasDislikedGenre,
+  normalizeGenreIds,
+} from "@/lib/user-preferences";
 
 /** TMDB discover page only — rotates with 6h bucket. */
 export function discoveryPageSeed(userId: string): number {
@@ -44,10 +50,14 @@ const STRETCH_GENRE_MAP: Record<number, number> = {
   878: 18,
 };
 
-function pickStretchGenre(favoriteGenres: number[]): number | null {
-  const primary = favoriteGenres.filter((g) => Number.isFinite(g))[0];
-  if (primary == null) return 53;
-  return STRETCH_GENRE_MAP[primary] ?? 18;
+function pickStretchGenre(favoriteGenres: number[], dislikedGenres: number[]): number | null {
+  const primary = favoriteGenres[0];
+  const candidates = [primary == null ? 53 : STRETCH_GENRE_MAP[primary] ?? 18, 18, 35, 9648, 99];
+  return (
+    candidates.find((g) => !dislikedGenres.includes(g) && !favoriteGenres.includes(g)) ??
+    candidates.find((g) => !dislikedGenres.includes(g)) ??
+    null
+  );
 }
 
 type UpsertLight = (
@@ -117,12 +127,14 @@ export async function addDiscoveryCandidates(
   opts: {
     userId: string;
     favoriteGenres: number[];
+    dislikedGenres?: number[];
     preferredTypes: PickMedia[];
     excluded: Set<string>;
   }
 ) {
   const upsert = makeUpsertLight();
-  const genres = opts.favoriteGenres.filter((g) => Number.isFinite(g)).slice(0, 4);
+  const genres = normalizeGenreIds(opts.favoriteGenres);
+  const disliked = normalizeGenreIds(opts.dislikedGenres);
   if (genres.length === 0) return;
 
   const page = discoveryPageSeed(opts.userId);
@@ -134,13 +146,18 @@ export async function addDiscoveryCandidates(
       name?: string;
       poster_path?: string | null;
       vote_count?: number;
+      genre_ids?: number[];
     }>,
     mediaType: PickMedia,
     startWeight: number,
     slot: "discovery" | "stretch",
     reasonCode: "discovery" | "stretch"
   ) => {
-    items.filter((item) => hasReliableVoteCount(item.vote_count)).forEach((item, index) => {
+    const limit = slot === "discovery" ? 12 : 6;
+    items
+      .filter((item) => hasReliableVoteCount(item.vote_count) && !hasDislikedGenre(item.genre_ids, disliked, mediaType))
+      .slice(0, limit)
+      .forEach((item, index) => {
       const title = item.title ?? item.name ?? "Unknown";
       upsert(
         map,
@@ -158,54 +175,46 @@ export async function addDiscoveryCandidates(
     });
   };
 
-  try {
-    if (opts.preferredTypes.includes("movie")) {
-      const movies = await discoverMovies({
-        genre: genres,
-        sortBy: "popularity.desc",
-        minRating: 6.8,
-        minVoteCount: MIN_RATING_VOTE_COUNT,
-        page,
-      });
-      addFromResults((movies.results ?? []).slice(0, 12), "movie", 16, "discovery", "discovery");
-    }
-    if (opts.preferredTypes.includes("tv")) {
-      const tv = await discoverTV({
-        genre: genres,
-        sortBy: "popularity.desc",
-        minRating: 6.8,
-        minVoteCount: MIN_RATING_VOTE_COUNT,
-        page,
-      });
-      addFromResults((tv.results ?? []).slice(0, 12), "tv", 16, "discovery", "discovery");
-    }
+  const discover = (mediaType: PickMedia, filters: Parameters<typeof discoverMovies>[0]) =>
+    (mediaType === "movie" ? discoverMovies(filters) : discoverTV(filters)) as Promise<{
+      results?: Parameters<typeof addFromResults>[0];
+    }>;
 
-    const stretchGenre = pickStretchGenre(genres);
-    if (stretchGenre != null) {
-      const stretchPage = page + 1 > 5 ? 1 : page + 1;
-      if (opts.preferredTypes.includes("movie")) {
-        const stretch = await discoverMovies({
-          genre: [stretchGenre],
-          sortBy: "vote_average.desc",
-          minRating: 7,
+  const stretchGenre = pickStretchGenre(genres, disliked);
+  const stretchPage = page + 1 > 5 ? 1 : page + 1;
+
+  const tasks: Promise<void>[] = [];
+  for (const mediaType of opts.preferredTypes) {
+    const typeGenres = discoveryGenresFor(genres, mediaType, 4);
+    if (typeGenres.length > 0) {
+      tasks.push(
+        discover(mediaType, {
+          genre: typeGenres,
+          matchAnyGenre: true,
+          sortBy: "popularity.desc",
+          minRating: 6.8,
           minVoteCount: MIN_RATING_VOTE_COUNT,
-          page: stretchPage,
-        });
-        addFromResults((stretch.results ?? []).slice(0, 6), "movie", 12, "stretch", "stretch");
-      }
-      if (opts.preferredTypes.includes("tv")) {
-        const stretchTv = await discoverTV({
-          genre: [stretchGenre],
-          sortBy: "vote_average.desc",
-          minRating: 7,
-          minVoteCount: MIN_RATING_VOTE_COUNT,
-          page: stretchPage,
-        });
-        addFromResults((stretchTv.results ?? []).slice(0, 6), "tv", 12, "stretch", "stretch");
-      }
+          page,
+        }).then((res) => addFromResults(res.results ?? [], mediaType, 16, "discovery", "discovery"))
+      );
     }
-  } catch (error) {
-    console.error("pick-for-tonight discovery fetch failed:", error);
+    if (stretchGenre != null && genreAppliesTo(stretchGenre, [mediaType])) {
+      tasks.push(
+        discover(mediaType, {
+          genre: stretchGenre,
+          sortBy: "vote_average.desc",
+          minRating: 7,
+          minVoteCount: MIN_RATING_VOTE_COUNT,
+          page: stretchPage,
+        }).then((res) => addFromResults(res.results ?? [], mediaType, 12, "stretch", "stretch"))
+      );
+    }
+  }
+
+  for (const outcome of await Promise.allSettled(tasks)) {
+    if (outcome.status === "rejected") {
+      console.error("pick-for-tonight discovery fetch failed:", outcome.reason);
+    }
   }
 }
 
@@ -215,7 +224,7 @@ export async function addTrendingCandidates(
 ) {
   const upsert = makeUpsertLight();
   const [trendingMovies, trendingTv] = await Promise.all([
-    getTrendingMovies("day", 1),
+    opts.preferredTypes.includes("movie") ? getTrendingMovies("day", 1) : Promise.resolve({ results: [] }),
     opts.preferredTypes.includes("tv") ? getTrendingTV("day", 1) : Promise.resolve({ results: [] }),
   ]);
 

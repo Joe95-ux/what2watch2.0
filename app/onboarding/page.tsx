@@ -3,341 +3,426 @@
 import { useState, useEffect, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useUser } from "@clerk/nextjs";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import OnboardingStepIndicator from "@/components/onboarding/step-indicator";
-import ContentSelection from "@/components/onboarding/content-selection";
+import ContentSelection, { type OnboardingVerdict } from "@/components/onboarding/content-selection";
 import LoadingScreen from "@/components/onboarding/loading-screen";
+import PreferencesEditor from "@/components/onboarding/preferences-editor";
+import {
+  saveUserPreferences,
+  useUserPreferences,
+  type UserPreferences,
+  type UserPreferencesUpdate,
+} from "@/hooks/use-user-preferences";
+import { ONBOARDING_PHASES } from "@/lib/onboarding-content";
+import {
+  ALL_MEDIA_TYPES,
+  contentKey,
+  derivePreferencesFromChoices,
+  normalizeContentPreferences,
+  preferencesProblem,
+  safeReturnPath,
+  type ContentPreferences,
+  type OnboardingChoice,
+} from "@/lib/user-preferences";
 
-type OnboardingStep = "signup" | "welcome" | "content";
+type OnboardingStep = "signup" | "welcome" | "content" | "review";
 
-// Steps to show in progress indicator
-const steps: OnboardingStep[] = ["signup", "welcome", "content"];
+const steps: OnboardingStep[] = ["welcome", "content", "review"];
+const NEW_ACCOUNT_WINDOW_MS = 15 * 60 * 1000;
+const SETTINGS_HREF = "/settings?section=preferences";
+const PRIMARY_BUTTON =
+  "bg-gradient-to-r from-[#066f72] to-[#0d9488] hover:from-[#055a5d] hover:to-[#0a7a6e] text-white h-11 text-base cursor-pointer";
 
-interface LikedContent {
-  id: number;
-  type: "movie" | "tv";
-  genreIds: number[];
+const PHASE_COPY: Record<number, string> = {
+  1: "Let's start with some popular titles",
+  2: "Now let's see some top-rated content",
+  3: "Finally, let's explore diverse genres",
+};
+
+type Recorded = OnboardingChoice & { verdict: OnboardingVerdict };
+
+function PreparingScreen() {
+  return <LoadingScreen title="Getting things ready..." subtitle={null} />;
 }
 
 function OnboardingContent() {
-  const [currentStep, setCurrentStep] = useState<OnboardingStep>("signup");
-  const [currentPhase, setCurrentPhase] = useState(1);
-  const [likedContent, setLikedContent] = useState<LikedContent[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [showLoading, setShowLoading] = useState(false);
-  const [isUpdateMode, setIsUpdateMode] = useState(false);
-  const updateModeChecked = useRef(false);
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, isLoaded } = useUser();
-
-  // Detect "update preferences" mode: from query param or from existing completed onboarding
-  useEffect(() => {
-    if (!isLoaded || !user || updateModeChecked.current) return;
-    updateModeChecked.current = true;
-    const fromUpdateParam = searchParams.get("update") === "1";
-    if (fromUpdateParam) {
-      setIsUpdateMode(true);
-      return;
-    }
-    fetch("/api/user/preferences")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.preferences?.onboardingCompleted === true) {
-          setIsUpdateMode(true);
-        }
-      })
-      .catch(() => {});
-  }, [isLoaded, user, searchParams]);
+  const preferencesQuery = useUserPreferences();
+  // Captured once, so saving at the end doesn't flip the flow into update mode.
+  const [initial, setInitial] = useState<{ preferences: UserPreferences | null; isNewAccount: boolean } | null>(null);
 
   useEffect(() => {
-    if (isLoaded && !user) {
-      router.push("/sign-in");
-    }
-    // Auto-advance from signup step after a brief moment
-    if (isLoaded && user && currentStep === "signup") {
-      const timer = setTimeout(() => {
-        setCurrentStep("welcome");
-      }, 1500);
-      return () => clearTimeout(timer);
-    }
-  }, [isLoaded, user, router, currentStep]);
+    if (isLoaded && !user) router.replace("/sign-in");
+  }, [isLoaded, user, router]);
 
-  const handleNext = () => {
-    if (currentStep === "welcome") {
-      setCurrentStep("content");
-    }
-  };
-
-  const handleSkip = async () => {
-    if (isUpdateMode) {
-      // User already had preferences; don't overwrite with empty — just go back to browse
-      router.push("/browse");
-      return;
-    }
-    setIsLoading(true);
-    setShowLoading(true);
-    try {
-      await fetch("/api/user/preferences", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          favoriteGenres: [],
-          preferredTypes: ["movie", "tv"],
-          onboardingCompleted: true,
-        }),
-      });
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      router.push("/browse");
-    } catch (error) {
-      console.error("Error skipping onboarding:", error);
-      toast.error("Failed to skip onboarding");
-      setShowLoading(false);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleContentLiked = (content: LikedContent) => {
-    setLikedContent((prev) => [...prev, content]);
-  };
-
-  const handleContentDisliked = () => {
-    // Track dislikes if needed, but focus on likes for now
-  };
-
-  const handlePhaseComplete = () => {
-    if (currentPhase < 3) {
-      setCurrentPhase(currentPhase + 1);
-    } else {
-      // All phases complete, save preferences
-      handleComplete();
-    }
-  };
-
-  const handleComplete = async () => {
-    // In update mode, skipping with no new selections = keep existing preferences
-    if (isUpdateMode && likedContent.length === 0) {
-      router.push("/browse");
-      return;
-    }
-
-    // Extract genres from liked content
-    const genreCounts = new Map<number, number>();
-    const typeCounts = { movie: 0, tv: 0 };
-
-    likedContent.forEach((content) => {
-      typeCounts[content.type]++;
-      content.genreIds.forEach((genreId) => {
-        genreCounts.set(genreId, (genreCounts.get(genreId) || 0) + 1);
-      });
+  if (!initial && user && preferencesQuery.isFetchedAfterMount && preferencesQuery.isSuccess) {
+    const createdAt = user.createdAt ? new Date(user.createdAt).getTime() : 0;
+    setInitial({
+      preferences: preferencesQuery.data ?? null,
+      isNewAccount: Date.now() - createdAt < NEW_ACCOUNT_WINDOW_MS,
     });
-
-    // Get top genres (appeared in at least 2 liked items, or top 5 if less)
-    const sortedGenres = Array.from(genreCounts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .filter(([, count]) => count >= 2)
-      .map(([genreId]) => genreId)
-      .slice(0, 10);
-
-    // If no genres meet threshold, use top genres by frequency
-    const favoriteGenres =
-      sortedGenres.length > 0
-        ? sortedGenres
-        : Array.from(genreCounts.entries())
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 5)
-            .map(([genreId]) => genreId);
-
-    setIsLoading(true);
-    setShowLoading(true);
-    try {
-      const response = await fetch("/api/user/preferences", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          favoriteGenres,
-          preferredTypes:
-            typeCounts.movie > typeCounts.tv
-              ? ["movie"]
-              : typeCounts.tv > typeCounts.movie
-              ? ["tv"]
-              : ["movie", "tv"],
-          onboardingCompleted: true,
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to save preferences");
-      }
-
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      router.push("/browse");
-    } catch (error) {
-      console.error("Error completing onboarding:", error);
-      toast.error("Failed to save preferences");
-      setShowLoading(false);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // Calculate current step index for progress indicator
-  const currentStepIndex = steps.findIndex((s) => s === currentStep) + 1;
-
-  if (!isLoaded || !user) {
-    return null;
   }
 
-  if (showLoading) {
-    return <LoadingScreen />;
-  }
+  const { refetch } = preferencesQuery;
+  const needsFreshData = Boolean(user) && !initial;
+  useEffect(() => {
+    // The shared cache may predate this visit, so always confirm with the server.
+    if (needsFreshData) void refetch({ cancelRefetch: false });
+  }, [needsFreshData, refetch]);
 
-  return (
-    <div className="h-full bg-background flex flex-col overflow-hidden">
-      {/* Fixed Progress Indicator - Top */}
-      <OnboardingStepIndicator
-        currentStep={currentStepIndex}
-        totalSteps={steps.length}
+  if (initial) {
+    return (
+      <OnboardingFlow
+        existing={initial.preferences}
+        isNewAccount={initial.isNewAccount}
+        returnTo={safeReturnPath(searchParams.get("returnTo"))}
       />
+    );
+  }
 
-      {/* Main Content - Scrollable area below fixed header */}
-      <div className="flex items-center justify-center flex-1 overflow-y-auto pt-24 pb-12">
-        <div className="flex h-full container mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-          <div className="content-center w-full max-w-2xl mx-auto space-y-8">
-            {/* Sign-up Step - Auto-advances */}
-            {currentStep === "signup" && (
-              <div className="space-y-6 text-center animate-in fade-in-50 duration-500">
-                <div className="space-y-4">
-                  <div className="flex justify-center">
-                    <div className="relative">
-                      <div className="absolute inset-0 rounded-full bg-primary/20 animate-ping"></div>
-                      <div className="relative rounded-full bg-primary/10 p-6">
-                        <Check className="h-12 w-12 text-primary animate-in zoom-in duration-300" />
-                      </div>
-                    </div>
-                  </div>
-                  <h1 className="text-4xl sm:text-5xl font-semibold tracking-tight">
-                    Account Created!
-                  </h1>
-                  <p className="text-lg text-muted-foreground">
-                    You&apos;ve successfully signed up. Let&apos;s set up your personalized experience.
-                  </p>
-                </div>
-                <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground pt-4">
-                  <div className="animate-spin rounded-full h-4 w-4 border-2 border-primary border-t-transparent"></div>
-                  <span>Preparing your workspace...</span>
-                </div>
-              </div>
-            )}
-
-            {/* Welcome Step */}
-            {currentStep === "welcome" && (
-              <div className="space-y-6 text-center animate-in fade-in-50 duration-500">
-                <div className="space-y-4">
-                  <h1 className="text-4xl sm:text-5xl font-semibold tracking-tight">
-                    Welcome to What2Watch
-                  </h1>
-                  <p className="text-lg text-muted-foreground">
-                    Let&apos;s personalize your experience. Tell us what movies and TV shows you love.
-                  </p>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-3 justify-center pt-4">
-                  <Button
-                    size="lg"
-                    onClick={handleNext}
-                    className="bg-gradient-to-r from-[#066f72] to-[#0d9488] hover:from-[#055a5d] hover:to-[#0a7a6e] text-white h-11 text-base cursor-pointer"
-                  >
-                    Get Started
-                  </Button>
-                  <Button
-                    size="lg"
-                    variant="outline"
-                    onClick={handleSkip}
-                    disabled={isLoading}
-                    className="h-11 text-base cursor-pointer"
-                  >
-                    Skip for Now
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {/* Content Selection Step */}
-            {currentStep === "content" && (
-              <div className="space-y-8 animate-in fade-in-50 slide-in-from-bottom-4 duration-500 pt-8">
-                <div className="space-y-2 text-center">
-                  <h1 className="text-[22px] font-semibold tracking-tight">
-                    What movies and TV shows do you love?
-                  </h1>
-                  <p className="text-[1rem] text-muted-foreground">
-                    {currentPhase === 1 && "Let's start with some popular titles"}
-                    {currentPhase === 2 && "Now let's see some top-rated content"}
-                    {currentPhase === 3 && "Finally, let's explore diverse genres"}
-                  </p>
-                  
-                  {/* Dashed Phase Indicators */}
-                  <div className="flex items-center justify-center gap-2 mt-4">
-                    {[1, 2, 3].map((phaseNum) => (
-                      <div key={phaseNum} className="flex items-center">
-                        <div
-                          className={cn(
-                            "h-2 w-8 rounded-full transition-all duration-300",
-                            phaseNum <= currentPhase
-                              ? "bg-gradient-to-r from-[#066f72] to-[#0d9488]"
-                              : "bg-transparent border-2 border-dashed border-muted-foreground/40"
-                          )}
-                        />
-                        {phaseNum < 3 && (
-                          <div
-                            className={cn(
-                              "w-6 transition-all duration-300",
-                              phaseNum < currentPhase
-                                ? "h-0.5 bg-gradient-to-r from-[#066f72] to-[#0d9488]"
-                                : "h-px border-t border-dashed border-muted-foreground/40"
-                            )}
-                          />
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <ContentSelection
-                  phase={currentPhase}
-                  onContentLiked={handleContentLiked}
-                  onContentDisliked={handleContentDisliked}
-                  onPhaseComplete={handlePhaseComplete}
-                />
-
-                <div className="flex justify-center pt-2">
-                  <Button
-                    size="lg"
-                    variant="outline"
-                    onClick={handleComplete}
-                    disabled={isLoading}
-                    className="h-11 text-base cursor-pointer"
-                  >
-                    {likedContent.length === 0
-                      ? "Skip"
-                      : `Complete with ${likedContent.length} selection${likedContent.length !== 1 ? "s" : ""}`}
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
+  if (user && preferencesQuery.isError && !preferencesQuery.isFetching) {
+    return (
+      <div className="min-h-full bg-background flex flex-col items-center justify-center gap-4 p-6 text-center">
+        <div className="space-y-1">
+          <h1 className="text-xl font-semibold">We couldn&apos;t load your preferences</h1>
+          <p className="text-muted-foreground">Check your connection and try again.</p>
+        </div>
+        <div className="flex gap-2">
+          <Button className="cursor-pointer" onClick={() => void refetch()}>
+            Try again
+          </Button>
+          <Button variant="outline" className="cursor-pointer" onClick={() => router.replace("/browse")}>
+            Go to Browse
+          </Button>
         </div>
       </div>
+    );
+  }
+
+  return <PreparingScreen />;
+}
+
+function OnboardingFlow({
+  existing,
+  isNewAccount,
+  returnTo,
+}: {
+  existing: UserPreferences | null;
+  isNewAccount: boolean;
+  returnTo: string | null;
+}) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const isUpdateMode = existing?.onboardingCompleted === true;
+  const saved = normalizeContentPreferences(existing);
+  const exitHref = returnTo ?? (isUpdateMode ? SETTINGS_HREF : "/browse");
+
+  const [currentStep, setCurrentStep] = useState<OnboardingStep>(
+    isUpdateMode ? "content" : isNewAccount ? "signup" : "welcome"
+  );
+  const [currentPhase, setCurrentPhase] = useState(1);
+  const [seen, setSeen] = useState<Set<string>>(new Set());
+  const [choices, setChoices] = useState<Recorded[]>([]);
+  // Mirrors `choices` so the last card of a round is counted in the same tick.
+  const choicesRef = useRef<Recorded[]>([]);
+  const [draft, setDraft] = useState<ContentPreferences>(saved);
+  const [draftFromChoices, setDraftFromChoices] = useState(false);
+  const [saving, setSaving] = useState<"save" | "skip" | null>(null);
+  const savingRef = useRef(false);
+
+  useEffect(() => {
+    if (currentStep !== "signup") return;
+    const timer = setTimeout(() => setCurrentStep("welcome"), 1500);
+    return () => clearTimeout(timer);
+  }, [currentStep]);
+
+  const goTo = (step: OnboardingStep) => {
+    setCurrentStep(step);
+    window.scrollTo({ top: 0 });
+  };
+
+  const leave = () => router.replace(exitHref);
+
+  const persist = async (update: UserPreferencesUpdate, mode: "save" | "skip") => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(mode);
+    try {
+      await Promise.all([
+        saveUserPreferences(queryClient, { ...update, onboardingCompleted: true }),
+        new Promise((resolve) => setTimeout(resolve, mode === "save" ? 1200 : 0)),
+      ]);
+      if (mode === "save") toast.success("Preferences saved");
+      leave();
+    } catch (error) {
+      console.error("Error saving onboarding preferences:", error);
+      toast.error(error instanceof Error ? error.message : "Failed to save preferences");
+      savingRef.current = false;
+      setSaving(null);
+    }
+  };
+
+  const handleSkip = () => {
+    if (isUpdateMode) {
+      leave();
+      return;
+    }
+    // Only mark onboarding done, keeping anything already learned from activity.
+    void persist(existing?.preferredTypes?.length ? {} : { preferredTypes: ALL_MEDIA_TYPES }, "skip");
+  };
+
+  const recordChoices = (next: Recorded[]) => {
+    choicesRef.current = next;
+    setChoices(next);
+  };
+
+  const handleChoice = (content: OnboardingChoice, verdict: OnboardingVerdict) => {
+    const key = contentKey(content);
+    recordChoices([...choicesRef.current.filter((c) => contentKey(c) !== key), { ...content, verdict }]);
+  };
+
+  const handleUndo = (content: OnboardingChoice) => {
+    const key = contentKey(content);
+    recordChoices(choicesRef.current.filter((c) => contentKey(c) !== key));
+  };
+
+  const openReview = () => {
+    const liked = choicesRef.current.filter((c) => c.verdict === "like");
+    const disliked = choicesRef.current.filter((c) => c.verdict === "dislike");
+    const derived = derivePreferencesFromChoices(liked, disliked);
+    const hasSignal = derived.favoriteGenres.length > 0;
+    setDraftFromChoices(hasSignal);
+    setDraft(
+      hasSignal
+        ? {
+            ...derived,
+            dislikedGenres: Array.from(new Set([...derived.dislikedGenres, ...saved.dislikedGenres])).filter(
+              (id) => !derived.favoriteGenres.includes(id)
+            ),
+          }
+        : saved
+    );
+    goTo("review");
+  };
+
+  const handlePhaseComplete = (shown: string[]) => {
+    setSeen((prev) => new Set([...Array.from(prev), ...shown]));
+    if (currentPhase < ONBOARDING_PHASES) {
+      setCurrentPhase(currentPhase + 1);
+      window.scrollTo({ top: 0 });
+    } else {
+      openReview();
+    }
+  };
+
+  const likedCount = choices.filter((c) => c.verdict === "like").length;
+  const problem = preferencesProblem(draft);
+
+  return (
+    <div className="min-h-full bg-background flex flex-col">
+      {saving &&
+        (saving === "save" ? <LoadingScreen /> : <LoadingScreen title="One moment..." subtitle={null} />)}
+
+      {!isUpdateMode && (
+        <OnboardingStepIndicator
+          currentStep={Math.max(steps.indexOf(currentStep), 0) + 1}
+          totalSteps={steps.length}
+        />
+      )}
+
+      <main
+        className={cn(
+          "flex flex-1 flex-col justify-center w-full max-w-2xl mx-auto px-4 sm:px-6 pb-10",
+          isUpdateMode ? "pt-10" : "pt-28"
+        )}
+      >
+        {currentStep === "signup" && (
+          <div className="space-y-6 text-center animate-in fade-in-50 duration-500">
+            <div className="space-y-4">
+              <div className="flex justify-center">
+                <div className="relative">
+                  <div className="absolute inset-0 rounded-full bg-primary/20 animate-ping"></div>
+                  <div className="relative rounded-full bg-primary/10 p-6">
+                    <Check className="h-12 w-12 text-primary animate-in zoom-in duration-300" />
+                  </div>
+                </div>
+              </div>
+              <h1 className="text-4xl sm:text-5xl font-semibold tracking-tight">Account Created!</h1>
+              <p className="text-lg text-muted-foreground">
+                You&apos;ve successfully signed up. Let&apos;s set up your personalized experience.
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground pt-4">
+              <div className="animate-spin rounded-full h-4 w-4 border-2 border-primary border-t-transparent"></div>
+              <span>Preparing your workspace...</span>
+            </div>
+          </div>
+        )}
+
+        {currentStep === "welcome" && (
+          <div className="space-y-6 text-center animate-in fade-in-50 duration-500">
+            <div className="space-y-4">
+              <h1 className="text-4xl sm:text-5xl font-semibold tracking-tight">Welcome to What2Watch</h1>
+              <p className="text-lg text-muted-foreground">
+                Let&apos;s personalize your experience. Tell us what movies and TV shows you love.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center pt-4">
+              <Button size="lg" onClick={() => goTo("content")} className={PRIMARY_BUTTON}>
+                Get Started
+              </Button>
+              <Button
+                size="lg"
+                variant="outline"
+                onClick={handleSkip}
+                disabled={saving !== null}
+                className="h-11 text-base cursor-pointer"
+              >
+                Skip for Now
+              </Button>
+            </div>
+            <button
+              type="button"
+              onClick={openReview}
+              className="text-sm text-muted-foreground underline-offset-4 hover:underline hover:text-foreground cursor-pointer"
+            >
+              Or choose genres yourself
+            </button>
+          </div>
+        )}
+
+        {currentStep === "content" && (
+          <div className="space-y-6 animate-in fade-in-50 slide-in-from-bottom-4 duration-500">
+            <div className="space-y-2 text-center">
+              <h1 className="text-[22px] font-semibold tracking-tight">
+                {isUpdateMode ? "Refresh your taste" : "What movies and TV shows do you love?"}
+              </h1>
+              <p className="text-[1rem] text-muted-foreground">{PHASE_COPY[currentPhase]}</p>
+
+              <div
+                className="flex items-center justify-center gap-2 mt-4"
+                role="img"
+                aria-label={`Round ${currentPhase} of ${ONBOARDING_PHASES}`}
+              >
+                {Array.from({ length: ONBOARDING_PHASES }, (_, i) => i + 1).map((phaseNum) => (
+                  <div key={phaseNum} className="flex items-center gap-2">
+                    <div
+                      className={cn(
+                        "h-2 w-8 rounded-full transition-all duration-300",
+                        phaseNum <= currentPhase
+                          ? "bg-gradient-to-r from-[#066f72] to-[#0d9488]"
+                          : "bg-transparent border-2 border-dashed border-muted-foreground/40"
+                      )}
+                    />
+                    {phaseNum < ONBOARDING_PHASES && (
+                      <div
+                        className={cn(
+                          "w-6 transition-all duration-300",
+                          phaseNum < currentPhase
+                            ? "h-0.5 bg-gradient-to-r from-[#066f72] to-[#0d9488]"
+                            : "h-px border-t border-dashed border-muted-foreground/40"
+                        )}
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <ContentSelection
+              key={currentPhase}
+              phase={currentPhase}
+              seen={seen}
+              onChoice={handleChoice}
+              onUndo={handleUndo}
+              onPhaseComplete={handlePhaseComplete}
+              onChooseManually={openReview}
+            />
+
+            <div className="flex justify-center">
+              {likedCount > 0 ? (
+                <Button size="lg" variant="outline" onClick={openReview} className="h-11 text-base cursor-pointer">
+                  Finish with {likedCount} like{likedCount !== 1 ? "s" : ""}
+                </Button>
+              ) : (
+                <Button
+                  size="lg"
+                  variant="outline"
+                  onClick={handleSkip}
+                  disabled={saving !== null}
+                  className="h-11 text-base cursor-pointer"
+                >
+                  {isUpdateMode ? "Cancel" : "Skip for now"}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {currentStep === "review" && (
+          <div className="space-y-8 animate-in fade-in-50 slide-in-from-bottom-4 duration-500">
+            <div className="space-y-2 text-center">
+              <h1 className="text-2xl font-semibold tracking-tight">
+                {draftFromChoices ? "Here's what we think you'll like" : "Choose what you like"}
+              </h1>
+              <p className="text-muted-foreground">
+                {draftFromChoices
+                  ? isUpdateMode
+                    ? "Adjust anything before replacing your current preferences."
+                    : "Adjust anything before we build your feed."
+                  : "Pick the genres you want to see more of."}
+              </p>
+            </div>
+
+            <PreferencesEditor value={draft} onChange={setDraft} disabled={saving !== null} tone="teal" />
+
+            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+              <Button
+                size="lg"
+                onClick={() => void persist(draft, "save")}
+                disabled={saving !== null || problem !== null}
+                className={PRIMARY_BUTTON}
+              >
+                Save preferences
+              </Button>
+              {choices.length === 0 && !isUpdateMode && (
+                <Button
+                  size="lg"
+                  variant="outline"
+                  onClick={() => goTo("content")}
+                  disabled={saving !== null}
+                  className="h-11 text-base cursor-pointer"
+                >
+                  Rate titles instead
+                </Button>
+              )}
+              <Button
+                size="lg"
+                variant="ghost"
+                onClick={handleSkip}
+                disabled={saving !== null}
+                className="h-11 text-base cursor-pointer"
+              >
+                {isUpdateMode ? "Cancel" : "Skip for now"}
+              </Button>
+            </div>
+          </div>
+        )}
+      </main>
     </div>
   );
 }
 
 export default function OnboardingPage() {
   return (
-    <Suspense fallback={<LoadingScreen />}>
+    <Suspense fallback={<PreparingScreen />}>
       <OnboardingContent />
     </Suspense>
   );
