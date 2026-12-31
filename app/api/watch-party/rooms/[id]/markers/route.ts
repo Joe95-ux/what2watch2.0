@@ -5,7 +5,7 @@ import { moderateContent } from "@/lib/moderation";
 import { mapWatchPartyMarker } from "@/lib/watch-party/map-marker";
 import { resolveWatchPartyTimelineTimestampSec } from "@/lib/watch-party/resolve-timeline-timestamp";
 import { triggerWatchPartyMarkersUpdated } from "@/lib/pusher/server";
-import { findActiveWatchPartyParticipant } from "@/lib/watch-party/room-summary-server";
+import { findActiveWatchPartyParticipant, isValidWatchPartyRoomId } from "@/lib/watch-party/room-summary-server";
 import { isActiveWatchPartyParticipant } from "@/lib/watch-party/participant-active";
 
 const MARKER_LIMIT = 24;
@@ -52,7 +52,7 @@ export async function GET(
   if (!authResult.ok) return authResult.response;
 
   const { id: roomId } = await context.params;
-  if (!roomId?.trim()) {
+  if (!roomId?.trim() || !isValidWatchPartyRoomId(roomId)) {
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   }
 
@@ -81,7 +81,7 @@ export async function POST(
   if (!authResult.ok) return authResult.response;
 
   const { id: roomId } = await context.params;
-  if (!roomId?.trim()) {
+  if (!roomId?.trim() || !isValidWatchPartyRoomId(roomId)) {
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   }
 
@@ -131,6 +131,14 @@ export async function POST(
   if (timestampSec == null) {
     return NextResponse.json(
       { error: "Sync playback or start watching to pin a moment on the timeline." },
+      { status: 400 }
+    );
+  }
+
+  const markerCount = await db.watchPartyMarker.count({ where: { roomId } });
+  if (markerCount >= MARKER_LIMIT) {
+    return NextResponse.json(
+      { error: `This party already has ${MARKER_LIMIT} pinned moments.` },
       { status: 400 }
     );
   }

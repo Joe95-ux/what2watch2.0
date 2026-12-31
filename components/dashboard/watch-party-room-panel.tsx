@@ -25,7 +25,7 @@ import {
 } from "@/lib/watch-party-reaction-kinds";
 import { WatchPartyParticipantsRow } from "@/components/dashboard/watch-party-participants-row";
 import { WatchPartyHostControlsBar } from "@/components/dashboard/watch-party-host-controls-bar";
-import type { WatchPartyHostControls } from "@/lib/watch-party/host-controls";
+import { advanceHostControls, type WatchPartyHostControls } from "@/lib/watch-party/host-controls";
 import {
   formatPartyTimestampLabel,
   getPartyChatAnchorTimestampSec,
@@ -79,7 +79,7 @@ export function WatchPartyRoomPanel({
   isParticipant,
   mediaType,
   isHost = false,
-  hostControls = null,
+  hostControls: syncedHostControls = null,
   hostPlaybackSnapshot = null,
   userPlaybackSnapshot = null,
   isJoining = false,
@@ -88,6 +88,17 @@ export function WatchPartyRoomPanel({
   scheduleTitle = null,
 }: WatchPartyRoomPanelProps) {
   const members = partyParticipants ?? [];
+  // Keep the shared timeline moving between host syncs.
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (!syncedHostControls || syncedHostControls.paused) return;
+    const timer = window.setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [syncedHostControls]);
+  const hostControls = useMemo(
+    () => (syncedHostControls ? advanceHostControls(syncedHostControls, Math.max(nowTick, Date.now())) : null),
+    [syncedHostControls, nowTick]
+  );
   const queryEnabled = Boolean(partyId) && isParticipant;
   const { data: currentUser } = useCurrentUser();
   const { data: chatData, isLoading: chatLoading } = useWatchPartyChat(partyId, queryEnabled);

@@ -3,7 +3,7 @@ export function buildWatchPartyInvitePath(partyId: string, feedRoomKey: string):
   const params = new URLSearchParams();
   params.set("party", partyId);
   params.set("room", feedRoomKey);
-  return `/watching?${params.toString()}`;
+  return `/dashboard/watching?${params.toString()}`;
 }
 
 export function buildWatchPartyInviteUrl(

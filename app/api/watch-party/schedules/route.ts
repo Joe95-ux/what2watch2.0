@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { db } from "@/lib/db";
-import { mapWatchPartySchedule } from "@/lib/watch-party/map-schedule";
+import { mapWatchPartySchedule, nextScheduleOccurrence } from "@/lib/watch-party/map-schedule";
 
 async function requireUser() {
   const { userId: clerkUserId } = await auth();
@@ -28,36 +28,30 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const mediaType = searchParams.get("mediaType");
   const now = new Date();
 
-  const where: {
-    hostUserId: string;
-    scheduledAt: { gte: Date };
-    tmdbId?: number;
-    mediaType?: string;
-  } = {
-    hostUserId,
-    scheduledAt: { gte: new Date(now.getTime() - 60 * 60 * 1000) },
-  };
-
-  if (tmdbIdRaw) {
-    const tmdbId = Number(tmdbIdRaw);
-    if (Number.isFinite(tmdbId) && tmdbId > 0) where.tmdbId = tmdbId;
-  }
-  if (mediaType === "movie" || mediaType === "tv") {
-    where.mediaType = mediaType;
-  }
-
+  const tmdbId = tmdbIdRaw ? Number(tmdbIdRaw) : NaN;
   const rows = await db.watchPartySchedule.findMany({
-    where,
+    where: {
+      hostUserId,
+      // Weekly schedules keep their first date, so they are filtered by next occurrence below.
+      OR: [{ recurrence: "WEEKLY" }, { scheduledAt: { gte: new Date(now.getTime() - 60 * 60 * 1000) } }],
+      ...(Number.isFinite(tmdbId) && tmdbId > 0 ? { tmdbId } : {}),
+      ...(mediaType === "movie" || mediaType === "tv" ? { mediaType } : {}),
+    },
     orderBy: { scheduledAt: "asc" },
-    take: 20,
+    take: 100,
     include: {
       host: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
     },
   });
 
-  return NextResponse.json({
-    schedules: rows.map((row) => mapWatchPartySchedule(row)),
-  });
+  const schedules = rows
+    .map((row) => ({ row, occurrenceAt: nextScheduleOccurrence(row.scheduledAt, row.recurrence, now) }))
+    .filter(({ occurrenceAt }) => occurrenceAt.getTime() >= now.getTime() - 60 * 60 * 1000)
+    .sort((a, b) => a.occurrenceAt.getTime() - b.occurrenceAt.getTime())
+    .slice(0, 20)
+    .map(({ row, occurrenceAt }) => mapWatchPartySchedule({ ...row, occurrenceAt }));
+
+  return NextResponse.json({ schedules });
 }
 
 type CreateBody = {

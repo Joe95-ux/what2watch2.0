@@ -59,12 +59,8 @@ export function WatchPartyHostControlsBar({
   const handleTogglePause = async () => {
     if (!hostControls) return;
     try {
-      await syncMutation.mutateAsync({
-        progressPercent: hostControls.progressPercent,
-        elapsedMinutes: hostControls.elapsedMinutes,
-        runtimeMinutes: hostControls.runtimeMinutes,
-        paused: !hostControls.paused,
-      });
+      // Position is left out so the server keeps the latest synced spot.
+      await syncMutation.mutateAsync({ paused: !hostControls.paused });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not update");
     }

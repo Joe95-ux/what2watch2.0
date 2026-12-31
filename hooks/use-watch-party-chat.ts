@@ -76,9 +76,10 @@ export function useWatchPartyChatSend(
         partyId,
       ]);
       const user = options?.currentUser;
+      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       if (previous && user) {
         const optimistic: WatchPartyChatMessage = {
-          id: `temp-${Date.now()}`,
+          id: tempId,
           content: payload.content.trim(),
           createdAt: new Date().toISOString(),
           timestampSec:
@@ -93,20 +94,23 @@ export function useWatchPartyChatSend(
           messages: [...previous.messages, optimistic],
         });
       }
-      return { previous };
+      return { previous, tempId };
     },
     onError: (_err, _input, context) => {
-      if (partyId && context?.previous) {
-        queryClient.setQueryData(["watch-party-chat", partyId], context.previous);
-      }
+      // Only drop this message; other sends in flight keep theirs.
+      if (!partyId || !context?.tempId) return;
+      queryClient.setQueryData<{ messages: WatchPartyChatMessage[] }>(
+        ["watch-party-chat", partyId],
+        (prev) => (prev ? { messages: prev.messages.filter((m) => m.id !== context.tempId) } : prev)
+      );
     },
-    onSuccess: (data) => {
+    onSuccess: (data, _input, context) => {
       if (!partyId) return;
       queryClient.setQueryData<{ messages: WatchPartyChatMessage[] }>(
         ["watch-party-chat", partyId],
         (prev) => {
           if (!prev) return { messages: [data.message] };
-          const withoutTemp = prev.messages.filter((m) => !m.id.startsWith("temp-"));
+          const withoutTemp = prev.messages.filter((m) => m.id !== context?.tempId);
           if (withoutTemp.some((m) => m.id === data.message.id)) {
             return { messages: withoutTemp };
           }

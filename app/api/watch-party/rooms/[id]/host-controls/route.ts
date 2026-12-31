@@ -84,12 +84,14 @@ export async function PATCH(
     return NextResponse.json({ error: "This party has ended" }, { status: 409 });
   }
 
+  // Pause/resume without a new position must freeze the live advanced spot, not the last sync.
+  const liveControls = !hasProgress && !hasElapsed ? hostControlsFromRoom(room) : null;
   const progressPercent = hasProgress
     ? clampProgressPercent(body.progressPercent as number)
-    : room.hostSyncProgressPercent ?? 0;
+    : liveControls?.progressPercent ?? room.hostSyncProgressPercent ?? 0;
   const elapsedMinutes = hasElapsed
     ? clampElapsedMinutes(body.elapsedMinutes as number)
-    : room.hostSyncElapsedMinutes ?? 1;
+    : liveControls?.elapsedMinutes ?? room.hostSyncElapsedMinutes ?? 1;
   const runtimeMinutes =
     body.runtimeMinutes === null
       ? null

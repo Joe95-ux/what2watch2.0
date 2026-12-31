@@ -79,7 +79,6 @@ export async function listActiveWatchPartyParticipants(roomId: string) {
   const rows = await db.watchPartyParticipant.findMany({
     where: { roomId },
     orderBy: { joinedAt: "asc" },
-    take: 48,
     include: {
       user: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
     },

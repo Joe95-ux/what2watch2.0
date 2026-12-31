@@ -78,6 +78,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     });
 
     let roomId: string;
+    let createdNew = !existing;
 
     if (existing) {
       roomId = existing.id;
@@ -99,21 +100,46 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           episodeNumber,
           watchingSessionId,
         },
-        select: { id: true, hostUserId: true },
+        select: { id: true, hostUserId: true, createdAt: true },
       });
-      roomId = room.id;
-      await upsertWatchPartyParticipant(roomId, authResult.user.id, room.hostUserId);
 
-      await Promise.all([
-        triggerWatchPartyRoomUpdated(roomId, { action: "created", hostUserId: authResult.user.id }),
-        triggerWatchPartyParticipantsUpdated(roomId, { action: "joined", userId: authResult.user.id }),
-        triggerWatchingDashboardUpdated({ action: "watch_party_created", userId: authResult.user.id }),
-      ]);
+      // Two invite clicks can both miss the first lookup. Keep the earliest open room.
+      const openRooms = await db.watchPartyRoom.findMany({
+        where: {
+          hostUserId: authResult.user.id,
+          status: "OPEN",
+          tmdbId: body.tmdbId,
+          mediaType: body.mediaType,
+          seasonNumber,
+          episodeNumber,
+        },
+        select: { id: true, hostUserId: true, createdAt: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      });
+      const winner = openRooms[0] ?? room;
+      if (winner.id !== room.id) {
+        await db.watchPartyRoom.delete({ where: { id: room.id } });
+        roomId = winner.id;
+        createdNew = false;
+        await upsertWatchPartyParticipant(roomId, authResult.user.id, winner.hostUserId);
+        await Promise.all([
+          triggerWatchPartyParticipantsUpdated(roomId, { action: "joined", userId: authResult.user.id }),
+          triggerWatchingDashboardUpdated({ action: "watch_party_join", userId: authResult.user.id }),
+        ]);
+      } else {
+        roomId = room.id;
+        await upsertWatchPartyParticipant(roomId, authResult.user.id, room.hostUserId);
+        await Promise.all([
+          triggerWatchPartyRoomUpdated(roomId, { action: "created", hostUserId: authResult.user.id }),
+          triggerWatchPartyParticipantsUpdated(roomId, { action: "joined", userId: authResult.user.id }),
+          triggerWatchingDashboardUpdated({ action: "watch_party_created", userId: authResult.user.id }),
+        ]);
+      }
     }
 
     const feedRoomKey = watchPartyFeedRoomKey(body.tmdbId, body.mediaType, seasonNumber, episodeNumber);
 
-    if (!existing) {
+    if (createdNew) {
       void notifyWatchPartyHostLive({
         hostUserId: authResult.user.id,
         roomId,
@@ -128,7 +154,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({
       id: roomId,
       feedRoomKey,
-      created: !existing,
+      created: createdNew,
       summary,
     });
   } catch (error) {

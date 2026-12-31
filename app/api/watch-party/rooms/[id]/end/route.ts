@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { db } from "@/lib/db";
+import { isValidWatchPartyRoomId } from "@/lib/watch-party/room-summary-server";
 import { triggerWatchPartyRoomUpdated, triggerWatchingDashboardUpdated } from "@/lib/pusher/server";
 
 async function requireUser() {
@@ -26,7 +27,7 @@ export async function POST(
   if (!authResult.ok) return authResult.response;
 
   const { id: roomId } = await context.params;
-  if (!roomId?.trim()) {
+  if (!roomId?.trim() || !isValidWatchPartyRoomId(roomId)) {
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   }
 

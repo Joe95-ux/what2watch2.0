@@ -13,7 +13,7 @@ import {
   type WatchPartyReactionKind,
 } from "@/lib/watch-party-reaction-kinds";
 import { triggerWatchPartyReactionsUpdated } from "@/lib/pusher/server";
-import { findActiveWatchPartyParticipant } from "@/lib/watch-party/room-summary-server";
+import { findActiveWatchPartyParticipant, isValidWatchPartyRoomId } from "@/lib/watch-party/room-summary-server";
 import { isActiveWatchPartyParticipant } from "@/lib/watch-party/participant-active";
 
 const RECENT_PULSE_LIMIT = 80;
@@ -91,7 +91,7 @@ export async function GET(
   if (!authResult.ok) return authResult.response;
 
   const { id: roomId } = await context.params;
-  if (!roomId?.trim()) {
+  if (!roomId?.trim() || !isValidWatchPartyRoomId(roomId)) {
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   }
 
@@ -113,7 +113,7 @@ export async function POST(
   if (!authResult.ok) return authResult.response;
 
   const { id: roomId } = await context.params;
-  if (!roomId?.trim()) {
+  if (!roomId?.trim() || !isValidWatchPartyRoomId(roomId)) {
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   }
 

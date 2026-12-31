@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { db } from "@/lib/db";
+import { isValidWatchPartyRoomId } from "@/lib/watch-party/room-summary-server";
 import { mapWatchPartyMarker } from "@/lib/watch-party/map-marker";
 import { triggerWatchPartyMarkersUpdated } from "@/lib/pusher/server";
 
@@ -29,7 +30,7 @@ export async function DELETE(
   if (!authResult.ok) return authResult.response;
 
   const { id: roomId, markerId } = await context.params;
-  if (!roomId?.trim() || !markerId?.trim()) {
+  if (!roomId?.trim() || !isValidWatchPartyRoomId(roomId) || !isValidWatchPartyRoomId(markerId ?? "")) {
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   }
 

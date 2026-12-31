@@ -1,5 +1,22 @@
 export type WatchPartyScheduleRecurrence = "NONE" | "WEEKLY";
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Next time a schedule happens. Weekly schedules roll forward; one-off schedules keep their time. */
+export function nextScheduleOccurrence(
+  scheduledAt: Date,
+  recurrence: string,
+  now = new Date(),
+  graceMs = 60 * 60 * 1000
+): Date {
+  if (recurrence !== "WEEKLY") return scheduledAt;
+  const start = scheduledAt.getTime();
+  const earliest = now.getTime() - graceMs;
+  if (start >= earliest) return scheduledAt;
+  const weeks = Math.ceil((earliest - start) / WEEK_MS);
+  return new Date(start + weeks * WEEK_MS);
+}
+
 export function mapWatchPartySchedule(row: {
   id: string;
   hostUserId: string;
@@ -19,6 +36,8 @@ export function mapWatchPartySchedule(row: {
     displayName: string | null;
     avatarUrl: string | null;
   };
+  /** Overrides the stored time, e.g. with the next weekly occurrence. */
+  occurrenceAt?: Date;
 }) {
   const recurrence: WatchPartyScheduleRecurrence =
     row.recurrence === "WEEKLY" ? "WEEKLY" : "NONE";
@@ -31,7 +50,7 @@ export function mapWatchPartySchedule(row: {
     posterPath: row.posterPath,
     seasonNumber: row.seasonNumber,
     episodeNumber: row.episodeNumber,
-    scheduledAt: row.scheduledAt.toISOString(),
+    scheduledAt: (row.occurrenceAt ?? row.scheduledAt).toISOString(),
     recurrence,
     note: row.note?.trim() || null,
     createdAt: row.createdAt.toISOString(),

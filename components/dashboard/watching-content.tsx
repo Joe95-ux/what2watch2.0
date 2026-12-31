@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -3372,10 +3372,15 @@ export default function WatchingContent() {
     isPending: isPartySummaryPending,
   } = useWatchPartyRoomSummary(partyId, { enabled: summaryQueryEnabled });
 
+  // Only the current user's own finish counts; friends finishing the title must not end the party.
   const userFinishedPartyTitle = useMemo(() => {
-    if (!partyRoomSummary) return false;
-    return justFinishedRooms.some((r) => r.key === partyRoomSummary.feedRoomKey);
-  }, [partyRoomSummary, justFinishedRooms]);
+    if (!partyRoomSummary || !currentUser?.id) return false;
+    return justFinishedRooms.some(
+      (r) =>
+        r.key === partyRoomSummary.feedRoomKey &&
+        r.participants.some((p) => p.userId === currentUser.id)
+    );
+  }, [partyRoomSummary, justFinishedRooms, currentUser?.id]);
 
   const partyFeedMissing =
     Boolean(partyId) &&
@@ -3509,8 +3514,12 @@ export default function WatchingContent() {
     currentUser?.id,
   ]);
 
+  const inviteInFlightRef = useRef(false);
   const copyWatchPartyInviteForRoom = useCallback(
     async (room: WatchingNowRoomCard) => {
+      if (inviteInFlightRef.current) return;
+      inviteInFlightRef.current = true;
+      try {
       if (
         partyUiActive &&
         partyRoomSummary &&
@@ -3579,6 +3588,9 @@ export default function WatchingContent() {
       } catch {
         toast.error("Could not create invite link.");
       }
+      } finally {
+        inviteInFlightRef.current = false;
+      }
     },
     [
       partyUiActive,
@@ -3592,14 +3604,11 @@ export default function WatchingContent() {
 
   useEffect(() => {
     if (!partyId || !partyRoomSummary) return;
-    const partyOver =
-      partyRoomSummary.status === "ENDED" || userFinishedPartyTitle;
-    if (!partyOver) return;
+    if (partyRoomSummary.status !== "ENDED") return;
     dismissEndedWatchParty(partyId, partyRoomSummary.feedRoomKey, partyRoomSummary.title);
   }, [
     partyId,
     partyRoomSummary,
-    userFinishedPartyTitle,
     dismissEndedWatchParty,
   ]);
 
@@ -3646,7 +3655,8 @@ export default function WatchingContent() {
           toast.error(typeof err.error === "string" ? err.error : "Could not leave watch party.");
           return;
         }
-        await queryClient.invalidateQueries({ queryKey: ["watch-party-room", partyId] });
+        clearWatchPartySessionStorage(partyId);
+        removeWatchPartyQueries(queryClient, partyId);
         queryClient.invalidateQueries({ queryKey: ["watching-dashboard"] });
         setFeedRoomFocusInUrl(feedRoomKey);
         toast.success("Left watch party.");
@@ -3816,13 +3826,24 @@ export default function WatchingContent() {
     if (!partyUiActive || !partyRoomSummary?.isParticipant || !partyId || userFinishedPartyTitle) return;
     const session = watchingData?.currentSession;
     if (session && watchPartyMatchesSession(partyRoomSummary, session)) return;
+    // Someone already watching another title keeps it and gets the "Start watching" prompt instead.
+    if (session || isWatchingLoading) return;
 
     const storageKey = `w2w:watch-party:auto-session:${partyId}`;
     if (typeof window !== "undefined" && sessionStorage.getItem(storageKey)) return;
     if (typeof window !== "undefined") sessionStorage.setItem(storageKey, "1");
 
-    void submitStartWatching(watchPartyStartPayload(partyRoomSummary), { quiet: true });
-  }, [partyUiActive, partyRoomSummary, partyId, userFinishedPartyTitle, watchingData?.currentSession]);
+    void submitStartWatching(watchPartyStartPayload(partyRoomSummary), { quiet: true }).then((started) => {
+      if (!started && typeof window !== "undefined") sessionStorage.removeItem(storageKey);
+    });
+  }, [
+    partyUiActive,
+    partyRoomSummary,
+    partyId,
+    userFinishedPartyTitle,
+    watchingData?.currentSession,
+    isWatchingLoading,
+  ]);
 
   const clearActiveWatching = async () => {
     const activeSession = watchingData?.currentSession;
@@ -4600,7 +4621,12 @@ export default function WatchingContent() {
               onInviteRoom={(selectedRoom) => copyWatchPartyInviteForRoom(selectedRoom)}
               onSelect={(selectedRoom) =>
                 {
-                  setFeedRoomFocusInUrl(selectedRoom.key);
+                  // Clicking the live party card should keep the party in the URL.
+                  if (partyId && partyRoomSummary?.feedRoomKey === selectedRoom.key) {
+                    setFocusedRoomInUrl(selectedRoom.key);
+                  } else {
+                    setFeedRoomFocusInUrl(selectedRoom.key);
+                  }
                   setActiveCardContext({
                     tmdbId: selectedRoom.tmdbId,
                     mediaType: selectedRoom.mediaType,

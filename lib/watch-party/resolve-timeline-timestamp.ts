@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { buildPlaybackSnapshotFromSession } from "@/lib/watch-party/host-controls";
+import { buildPlaybackSnapshotFromSession, hostControlsFromRoom } from "@/lib/watch-party/host-controls";
 import { resolveMessageTimestampSec } from "@/lib/watch-party/message-timestamp";
 
 /** Resolve timeline second for chat, reaction pulses, or markers. */
@@ -16,11 +16,15 @@ export async function resolveWatchPartyTimelineTimestampSec(
       mediaType: true,
       seasonNumber: true,
       episodeNumber: true,
+      hostSyncProgressPercent: true,
       hostSyncElapsedMinutes: true,
       hostSyncRuntimeMinutes: true,
+      hostSyncPaused: true,
+      hostSyncUpdatedAt: true,
     },
   });
   if (!room) return null;
+  const hostControls = hostControlsFromRoom(room);
 
   const sessionWhere: Prisma.WatchingSessionWhereInput = {
     userId,
@@ -58,8 +62,8 @@ export async function resolveWatchPartyTimelineTimestampSec(
 
   return resolveMessageTimestampSec({
     clientTimestampSec,
-    hostSyncElapsedMinutes: room.hostSyncElapsedMinutes,
-    hostSyncRuntimeMinutes: room.hostSyncRuntimeMinutes,
+    hostSyncElapsedMinutes: hostControls?.elapsedMinutes ?? room.hostSyncElapsedMinutes,
+    hostSyncRuntimeMinutes: hostControls?.runtimeMinutes ?? room.hostSyncRuntimeMinutes,
     senderElapsedMinutes,
     senderRuntimeMinutes,
   });

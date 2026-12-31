@@ -5,7 +5,7 @@ import { moderateContent } from "@/lib/moderation";
 import { triggerWatchPartyChatUpdated } from "@/lib/pusher/server";
 import { mapWatchPartyChatMessage } from "@/lib/watch-party/map-chat-message";
 import { resolveWatchPartyMessageTimestampSec } from "@/lib/watch-party/resolve-chat-timestamp";
-import { findActiveWatchPartyParticipant } from "@/lib/watch-party/room-summary-server";
+import { findActiveWatchPartyParticipant, isValidWatchPartyRoomId } from "@/lib/watch-party/room-summary-server";
 import { isActiveWatchPartyParticipant } from "@/lib/watch-party/participant-active";
 
 async function requireUser() {
@@ -36,7 +36,7 @@ async function requirePartyChatRead(roomId: string, userId: string) {
   if (!row) {
     return { ok: false as const, response: NextResponse.json({ error: "Join the party to view chat" }, { status: 403 }) };
   }
-  if (room.status === "OPEN" && row.leftAt != null) {
+  if (room.status === "OPEN" && !isActiveWatchPartyParticipant(row.leftAt)) {
     return { ok: false as const, response: NextResponse.json({ error: "Rejoin the party to view chat" }, { status: 403 }) };
   }
   return { ok: true as const, room };
@@ -66,7 +66,7 @@ export async function GET(
   if (!authResult.ok) return authResult.response;
 
   const { id: roomId } = await context.params;
-  if (!roomId?.trim()) {
+  if (!roomId?.trim() || !isValidWatchPartyRoomId(roomId)) {
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   }
 
@@ -95,7 +95,7 @@ export async function POST(
   if (!authResult.ok) return authResult.response;
 
   const { id: roomId } = await context.params;
-  if (!roomId?.trim()) {
+  if (!roomId?.trim() || !isValidWatchPartyRoomId(roomId)) {
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   }
 

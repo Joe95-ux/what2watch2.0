@@ -58,13 +58,16 @@ export function buildPlaybackSnapshotFromSession(session: PlaybackSnapshotInput)
   return { progressPercent, elapsedMinutes, runtimeMinutes };
 }
 
-export function hostControlsFromRoom(row: {
-  hostSyncProgressPercent: number | null;
-  hostSyncElapsedMinutes: number | null;
-  hostSyncRuntimeMinutes: number | null;
-  hostSyncPaused: boolean;
-  hostSyncUpdatedAt: Date | null;
-}): WatchPartyHostControls | null {
+export function hostControlsFromRoom(
+  row: {
+    hostSyncProgressPercent: number | null;
+    hostSyncElapsedMinutes: number | null;
+    hostSyncRuntimeMinutes: number | null;
+    hostSyncPaused: boolean;
+    hostSyncUpdatedAt: Date | null;
+  },
+  nowMs = Date.now()
+): WatchPartyHostControls | null {
   if (
     row.hostSyncProgressPercent == null ||
     row.hostSyncElapsedMinutes == null ||
@@ -72,16 +75,41 @@ export function hostControlsFromRoom(row: {
   ) {
     return null;
   }
-  return {
-    progressPercent: clampProgressPercent(row.hostSyncProgressPercent),
-    elapsedMinutes: clampElapsedMinutes(row.hostSyncElapsedMinutes),
-    runtimeMinutes:
-      typeof row.hostSyncRuntimeMinutes === "number" && row.hostSyncRuntimeMinutes > 0
-        ? row.hostSyncRuntimeMinutes
-        : null,
-    paused: Boolean(row.hostSyncPaused),
-    updatedAt: row.hostSyncUpdatedAt.toISOString(),
-  };
+  return advanceHostControls(
+    {
+      progressPercent: clampProgressPercent(row.hostSyncProgressPercent),
+      elapsedMinutes: clampElapsedMinutes(row.hostSyncElapsedMinutes),
+      runtimeMinutes:
+        typeof row.hostSyncRuntimeMinutes === "number" && row.hostSyncRuntimeMinutes > 0
+          ? row.hostSyncRuntimeMinutes
+          : null,
+      paused: Boolean(row.hostSyncPaused),
+      updatedAt: row.hostSyncUpdatedAt.toISOString(),
+    },
+    nowMs
+  );
+}
+
+/** Moves a synced position forward by the time since the host last synced, unless paused. */
+export function advanceHostControls(
+  controls: WatchPartyHostControls,
+  nowMs = Date.now()
+): WatchPartyHostControls {
+  if (controls.paused) return controls;
+  const syncedAt = new Date(controls.updatedAt).getTime();
+  if (!Number.isFinite(syncedAt)) return controls;
+  const extraMinutes = Math.floor((nowMs - syncedAt) / 60000);
+  if (extraMinutes <= 0) return controls;
+
+  const runtime = controls.runtimeMinutes;
+  const elapsedMinutes = clampElapsedMinutes(
+    runtime ? Math.min(controls.elapsedMinutes + extraMinutes, runtime) : controls.elapsedMinutes + extraMinutes
+  );
+  const progressPercent = runtime
+    ? clampProgressPercent((elapsedMinutes / runtime) * 100)
+    : controls.progressPercent;
+  // Stamp the advance time so a later read does not add the same minutes again.
+  return { ...controls, elapsedMinutes, progressPercent, updatedAt: new Date(nowMs).toISOString() };
 }
 
 export function hostSyncEmptyStateCopy(mediaType: "movie" | "tv"): string {

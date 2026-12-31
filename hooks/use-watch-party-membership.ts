@@ -40,9 +40,6 @@ export async function ensureWatchPartyMembership(
     if (joinRes.status === 401) {
       throw new WatchPartyJoinError("Sign in to join this watch party.", 401);
     }
-    if (joinRes.status === 410) {
-      throw new WatchPartyJoinError("This watch party has ended. Ask the host for a new invite link.", 410);
-    }
     if (!joinRes.ok) {
       const err = (await joinRes.json().catch(() => ({}))) as {
         error?: string;
@@ -51,6 +48,9 @@ export async function ensureWatchPartyMembership(
       if (joinRes.status === 410 && err.summary?.id) {
         const endedSummary = parseWatchPartyRoomSummary(err.summary);
         queryClient.setQueryData(["watch-party-room", partyId], endedSummary);
+      }
+      if (joinRes.status === 410) {
+        throw new WatchPartyJoinError("This watch party has ended. Ask the host for a new invite link.", 410);
       }
       throw new WatchPartyJoinError(
         typeof err.error === "string" ? err.error : "Could not join watch party.",
