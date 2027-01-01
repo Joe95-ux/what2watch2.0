@@ -65,8 +65,7 @@ export function hostControlsFromRoom(
     hostSyncRuntimeMinutes: number | null;
     hostSyncPaused: boolean;
     hostSyncUpdatedAt: Date | null;
-  },
-  nowMs = Date.now()
+  }
 ): WatchPartyHostControls | null {
   if (
     row.hostSyncProgressPercent == null ||
@@ -75,19 +74,25 @@ export function hostControlsFromRoom(
   ) {
     return null;
   }
-  return advanceHostControls(
-    {
-      progressPercent: clampProgressPercent(row.hostSyncProgressPercent),
-      elapsedMinutes: clampElapsedMinutes(row.hostSyncElapsedMinutes),
-      runtimeMinutes:
-        typeof row.hostSyncRuntimeMinutes === "number" && row.hostSyncRuntimeMinutes > 0
-          ? row.hostSyncRuntimeMinutes
-          : null,
-      paused: Boolean(row.hostSyncPaused),
-      updatedAt: row.hostSyncUpdatedAt.toISOString(),
-    },
-    nowMs
-  );
+  return {
+    progressPercent: clampProgressPercent(row.hostSyncProgressPercent),
+    elapsedMinutes: clampElapsedMinutes(row.hostSyncElapsedMinutes),
+    runtimeMinutes:
+      typeof row.hostSyncRuntimeMinutes === "number" && row.hostSyncRuntimeMinutes > 0
+        ? row.hostSyncRuntimeMinutes
+        : null,
+    paused: Boolean(row.hostSyncPaused),
+    updatedAt: row.hostSyncUpdatedAt.toISOString(),
+  };
+}
+
+/** Stored host position moved forward to `nowMs`. Use this for live timeline reads. */
+export function liveHostControlsFromRoom(
+  row: Parameters<typeof hostControlsFromRoom>[0],
+  nowMs = Date.now()
+): WatchPartyHostControls | null {
+  const stored = hostControlsFromRoom(row);
+  return stored ? advanceHostControls(stored, nowMs) : null;
 }
 
 /** Moves a synced position forward by the time since the host last synced, unless paused. */
@@ -108,8 +113,8 @@ export function advanceHostControls(
   const progressPercent = runtime
     ? clampProgressPercent((elapsedMinutes / runtime) * 100)
     : controls.progressPercent;
-  // Stamp the advance time so a later read does not add the same minutes again.
-  return { ...controls, elapsedMinutes, progressPercent, updatedAt: new Date(nowMs).toISOString() };
+  // Keep the original sync time so "updated X ago" still refers to the host's last sync.
+  return { ...controls, elapsedMinutes, progressPercent };
 }
 
 export function hostSyncEmptyStateCopy(mediaType: "movie" | "tv"): string {

@@ -5,8 +5,9 @@ import {
   clampElapsedMinutes,
   clampProgressPercent,
   hostControlsFromRoom,
+  liveHostControlsFromRoom,
 } from "@/lib/watch-party/host-controls";
-import { isValidWatchPartyRoomId } from "@/lib/watch-party/room-summary-server";
+import { isValidWatchPartyRoomId, normalizeWatchPartyStatus } from "@/lib/watch-party/room-summary-server";
 import { triggerWatchPartyHostControlsUpdated } from "@/lib/pusher/server";
 
 async function requireUser() {
@@ -80,12 +81,12 @@ export async function PATCH(
   if (room.hostUserId !== authResult.user.id) {
     return NextResponse.json({ error: "Only the host can update playback sync" }, { status: 403 });
   }
-  if (room.status !== "OPEN") {
+  if (normalizeWatchPartyStatus(room.status) !== "OPEN") {
     return NextResponse.json({ error: "This party has ended" }, { status: 409 });
   }
 
   // Pause/resume without a new position must freeze the live advanced spot, not the last sync.
-  const liveControls = !hasProgress && !hasElapsed ? hostControlsFromRoom(room) : null;
+  const liveControls = !hasProgress && !hasElapsed ? liveHostControlsFromRoom(room) : null;
   const progressPercent = hasProgress
     ? clampProgressPercent(body.progressPercent as number)
     : liveControls?.progressPercent ?? room.hostSyncProgressPercent ?? 0;

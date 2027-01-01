@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { db } from "@/lib/db";
 import { mapWatchPartySchedule, nextScheduleOccurrence } from "@/lib/watch-party/map-schedule";
+import { isValidWatchPartyRoomId } from "@/lib/watch-party/room-summary-server";
 
 async function requireUser() {
   const { userId: clerkUserId } = await auth();
@@ -24,6 +25,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   const { searchParams } = new URL(request.url);
   const hostUserId = searchParams.get("hostUserId")?.trim() || authResult.user.id;
+  if (!isValidWatchPartyRoomId(hostUserId)) {
+    return NextResponse.json({ error: "Invalid host id" }, { status: 400 });
+  }
   const tmdbIdRaw = searchParams.get("tmdbId");
   const mediaType = searchParams.get("mediaType");
   const now = new Date();

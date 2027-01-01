@@ -13,7 +13,7 @@ import {
   type WatchPartyReactionKind,
 } from "@/lib/watch-party-reaction-kinds";
 import { triggerWatchPartyReactionsUpdated } from "@/lib/pusher/server";
-import { findActiveWatchPartyParticipant, isValidWatchPartyRoomId } from "@/lib/watch-party/room-summary-server";
+import { findActiveWatchPartyParticipant, isValidWatchPartyRoomId, normalizeWatchPartyStatus } from "@/lib/watch-party/room-summary-server";
 import { isActiveWatchPartyParticipant } from "@/lib/watch-party/participant-active";
 
 const RECENT_PULSE_LIMIT = 80;
@@ -46,7 +46,7 @@ async function requirePartyReactionRead(roomId: string, userId: string) {
   if (!row) {
     return { ok: false as const, response: NextResponse.json({ error: "Join the party to view reactions" }, { status: 403 }) };
   }
-  if (room.status === "OPEN" && !isActiveWatchPartyParticipant(row.leftAt)) {
+  if (normalizeWatchPartyStatus(room.status) === "OPEN" && !isActiveWatchPartyParticipant(row.leftAt)) {
     return { ok: false as const, response: NextResponse.json({ error: "Rejoin the party to view reactions" }, { status: 403 }) };
   }
   return { ok: true as const };
@@ -58,7 +58,7 @@ async function requireOpenPartyMember(roomId: string, userId: string) {
     select: { id: true, status: true },
   });
   if (!room) return { ok: false as const, response: NextResponse.json({ error: "Party not found" }, { status: 404 }) };
-  if (room.status !== "OPEN") {
+  if (normalizeWatchPartyStatus(room.status) !== "OPEN") {
     return { ok: false as const, response: NextResponse.json({ error: "Party has ended" }, { status: 410 }) };
   }
   const member = await findActiveWatchPartyParticipant(roomId, userId);

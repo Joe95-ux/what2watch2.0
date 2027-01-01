@@ -3372,20 +3372,9 @@ export default function WatchingContent() {
     isPending: isPartySummaryPending,
   } = useWatchPartyRoomSummary(partyId, { enabled: summaryQueryEnabled });
 
-  // Only the current user's own finish counts; friends finishing the title must not end the party.
-  const userFinishedPartyTitle = useMemo(() => {
-    if (!partyRoomSummary || !currentUser?.id) return false;
-    return justFinishedRooms.some(
-      (r) =>
-        r.key === partyRoomSummary.feedRoomKey &&
-        r.participants.some((p) => p.userId === currentUser.id)
-    );
-  }, [partyRoomSummary, justFinishedRooms, currentUser?.id]);
-
   const partyFeedMissing =
     Boolean(partyId) &&
     partyRoomSummary?.status === "OPEN" &&
-    !userFinishedPartyTitle &&
     !watchingNowRooms.some((r) => r.key === partyRoomSummary.feedRoomKey);
 
   const partyUiActive =
@@ -3520,74 +3509,74 @@ export default function WatchingContent() {
       if (inviteInFlightRef.current) return;
       inviteInFlightRef.current = true;
       try {
-      if (
-        partyUiActive &&
-        partyRoomSummary &&
-        partyRoomSummary.feedRoomKey === room.key &&
-        partyId
-      ) {
-        const inviteUrl = buildPartyInviteUrl(partyId, partyRoomSummary.feedRoomKey);
-        if (!inviteUrl) {
-          toast.error("Failed to build invite link.");
-          return;
-        }
-        const copied = await copyTextToClipboard(inviteUrl);
-        toast.success(
-          copied
-            ? "Invite link copied again."
-            : "Party is ready — copy the link from your address bar."
-        );
-        return;
-      }
-
-      try {
-        const res = await fetch("/api/watch-party/rooms/ensure", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            tmdbId: room.tmdbId,
-            mediaType: room.mediaType,
-            title: room.title,
-            posterPath: room.posterPath,
-            backdropPath: room.backdropPath,
-            seasonNumber: room.mediaType === "tv" ? room.seasonNumber : null,
-            episodeNumber: room.mediaType === "tv" ? room.episodeNumber : null,
-            watchingSessionId: room.currentUserSession?.sessionId ?? null,
-          }),
-        });
-        if (!res.ok) {
-          const err = (await res.json().catch(() => ({}))) as { error?: string };
-          toast.error(typeof err.error === "string" ? err.error : "Could not create invite link.");
-          return;
-        }
-        const payload = (await res.json()) as {
-          id: string;
-          feedRoomKey: string;
-          summary?: Parameters<typeof parseWatchPartyRoomSummary>[0];
-        };
-        await queryClient.cancelQueries({ queryKey: ["watch-party-room", payload.id] });
-        const membershipSummary = await ensureWatchPartyMembership(queryClient, payload.id);
-        queryClient.setQueryData(["watch-party-room", payload.id], membershipSummary);
-
-        const inviteUrl = buildPartyInviteUrl(payload.id, payload.feedRoomKey);
-        if (!inviteUrl) {
-          toast.error("Failed to build invite link.");
+        if (
+          partyUiActive &&
+          partyRoomSummary &&
+          partyRoomSummary.feedRoomKey === room.key &&
+          partyId
+        ) {
+          const inviteUrl = buildPartyInviteUrl(partyId, partyRoomSummary.feedRoomKey);
+          if (!inviteUrl) {
+            toast.error("Failed to build invite link.");
+            return;
+          }
+          const copied = await copyTextToClipboard(inviteUrl);
+          toast.success(
+            copied
+              ? "Invite link copied again."
+              : "Party is ready — copy the link from your address bar."
+          );
           return;
         }
 
-        if (payload.id !== partyId) {
-          setPartyAndRoomInUrl(payload.id, payload.feedRoomKey);
-        }
+        try {
+          const res = await fetch("/api/watch-party/rooms/ensure", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              tmdbId: room.tmdbId,
+              mediaType: room.mediaType,
+              title: room.title,
+              posterPath: room.posterPath,
+              backdropPath: room.backdropPath,
+              seasonNumber: room.mediaType === "tv" ? room.seasonNumber : null,
+              episodeNumber: room.mediaType === "tv" ? room.episodeNumber : null,
+              watchingSessionId: room.currentUserSession?.sessionId ?? null,
+            }),
+          });
+          if (!res.ok) {
+            const err = (await res.json().catch(() => ({}))) as { error?: string };
+            toast.error(typeof err.error === "string" ? err.error : "Could not create invite link.");
+            return;
+          }
+          const payload = (await res.json()) as {
+            id: string;
+            feedRoomKey: string;
+            summary?: Parameters<typeof parseWatchPartyRoomSummary>[0];
+          };
+          await queryClient.cancelQueries({ queryKey: ["watch-party-room", payload.id] });
+          const membershipSummary = await ensureWatchPartyMembership(queryClient, payload.id);
+          queryClient.setQueryData(["watch-party-room", payload.id], membershipSummary);
 
-        const copied = await copyTextToClipboard(inviteUrl);
-        if (copied) {
-          toast.success("Invite link copied — you're in the party.");
-        } else {
-          toast.success("Watch party is ready — copy the link from your address bar.");
+          const inviteUrl = buildPartyInviteUrl(payload.id, payload.feedRoomKey);
+          if (!inviteUrl) {
+            toast.error("Failed to build invite link.");
+            return;
+          }
+
+          if (payload.id !== partyId) {
+            setPartyAndRoomInUrl(payload.id, payload.feedRoomKey);
+          }
+
+          const copied = await copyTextToClipboard(inviteUrl);
+          if (copied) {
+            toast.success("Invite link copied — you're in the party.");
+          } else {
+            toast.success("Watch party is ready — copy the link from your address bar.");
+          }
+        } catch {
+          toast.error("Could not create invite link.");
         }
-      } catch {
-        toast.error("Could not create invite link.");
-      }
       } finally {
         inviteInFlightRef.current = false;
       }
@@ -3805,8 +3794,7 @@ export default function WatchingContent() {
     if (
       !partyId ||
       partyRoomSummary?.status !== "OPEN" ||
-      !partyRoomSummary?.isParticipant ||
-      userFinishedPartyTitle
+      !partyRoomSummary?.isParticipant
     ) {
       return null;
     }
@@ -3819,11 +3807,11 @@ export default function WatchingContent() {
       },
       isStarting: watchingMutation.isPending,
     };
-  }, [partyId, partyRoomSummary, userFinishedPartyTitle, watchingData?.currentSession, watchingMutation.isPending]);
+  }, [partyId, partyRoomSummary, watchingData?.currentSession, watchingMutation.isPending]);
 
   // Invitees join the party room but need a watching session for the right-rail thought form.
   useEffect(() => {
-    if (!partyUiActive || !partyRoomSummary?.isParticipant || !partyId || userFinishedPartyTitle) return;
+    if (!partyUiActive || !partyRoomSummary?.isParticipant || !partyId) return;
     const session = watchingData?.currentSession;
     if (session && watchPartyMatchesSession(partyRoomSummary, session)) return;
     // Someone already watching another title keeps it and gets the "Start watching" prompt instead.
@@ -3840,7 +3828,6 @@ export default function WatchingContent() {
     partyUiActive,
     partyRoomSummary,
     partyId,
-    userFinishedPartyTitle,
     watchingData?.currentSession,
     isWatchingLoading,
   ]);

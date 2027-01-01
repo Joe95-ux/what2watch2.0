@@ -20,7 +20,7 @@ export function useWatchPartyRoomPusher(
   const queryClient = useQueryClient();
   const onPartyEndedRef = useRef(options?.onPartyEnded);
   onPartyEndedRef.current = options?.onPartyEnded;
-  const dashboardDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dashboardDebounceRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!enabled || !roomId) return;
@@ -86,7 +86,13 @@ export function useWatchPartyRoomPusher(
     };
 
     const handleHostControlsUpdated = (payload: WatchPartyHostControls | Record<string, unknown>) => {
-      if (payload && typeof payload === "object" && "updatedAt" in payload) {
+      if (
+        payload &&
+        typeof payload === "object" &&
+        typeof (payload as WatchPartyHostControls).updatedAt === "string" &&
+        typeof (payload as WatchPartyHostControls).elapsedMinutes === "number" &&
+        typeof (payload as WatchPartyHostControls).progressPercent === "number"
+      ) {
         queryClient.setQueryData(
           ["watch-party-room", roomId],
           (prev: WatchPartyRoomSummary | undefined) =>

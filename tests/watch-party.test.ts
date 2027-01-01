@@ -1,4 +1,4 @@
-import { advanceHostControls, hostControlsFromRoom } from "@/lib/watch-party/host-controls";
+import { advanceHostControls, hostControlsFromRoom, liveHostControlsFromRoom } from "@/lib/watch-party/host-controls";
 import { buildWatchPartyInvitePath } from "@/lib/watch-party/invite-path";
 import { nextScheduleOccurrence } from "@/lib/watch-party/map-schedule";
 
@@ -28,8 +28,26 @@ describe("host playback sync", () => {
     });
   });
 
-  it("advances controls loaded from a room", () => {
-    const controls = hostControlsFromRoom(
+  it("returns the stored room position and keeps the host sync time", () => {
+    const controls = hostControlsFromRoom({
+      hostSyncProgressPercent: 25,
+      hostSyncElapsedMinutes: 30,
+      hostSyncRuntimeMinutes: 120,
+      hostSyncPaused: false,
+      hostSyncUpdatedAt: syncedAt,
+    });
+    expect(controls?.elapsedMinutes).toBe(30);
+    expect(controls?.updatedAt).toBe(syncedAt.toISOString());
+  });
+
+  it("keeps the original sync time after advancing", () => {
+    const later = advanceHostControls(base, syncedAt.getTime() + 10 * 60000);
+    expect(later.elapsedMinutes).toBe(40);
+    expect(later.updatedAt).toBe(base.updatedAt);
+  });
+
+  it("advances a live room position from the stored sync", () => {
+    const live = liveHostControlsFromRoom(
       {
         hostSyncProgressPercent: 25,
         hostSyncElapsedMinutes: 30,
@@ -39,14 +57,8 @@ describe("host playback sync", () => {
       },
       syncedAt.getTime() + 5 * 60000
     );
-    expect(controls?.elapsedMinutes).toBe(35);
-  });
-
-  it("does not add the same minutes twice", () => {
-    const once = advanceHostControls(base, syncedAt.getTime() + 10 * 60000);
-    const twice = advanceHostControls(once, syncedAt.getTime() + 10 * 60000);
-    expect(once.elapsedMinutes).toBe(40);
-    expect(twice.elapsedMinutes).toBe(40);
+    expect(live?.elapsedMinutes).toBe(35);
+    expect(live?.updatedAt).toBe(syncedAt.toISOString());
   });
 });
 

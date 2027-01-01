@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { buildPlaybackSnapshotFromSession, hostControlsFromRoom } from "@/lib/watch-party/host-controls";
+import { buildPlaybackSnapshotFromSession, liveHostControlsFromRoom } from "@/lib/watch-party/host-controls";
 import { resolveMessageTimestampSec } from "@/lib/watch-party/message-timestamp";
 
 /** Resolve timeline second for chat, reaction pulses, or markers. */
@@ -24,7 +24,7 @@ export async function resolveWatchPartyTimelineTimestampSec(
     },
   });
   if (!room) return null;
-  const hostControls = hostControlsFromRoom(room);
+  const hostControls = liveHostControlsFromRoom(room);
 
   const sessionWhere: Prisma.WatchingSessionWhereInput = {
     userId,

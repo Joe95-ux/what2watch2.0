@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { db } from "@/lib/db";
-import { isValidWatchPartyRoomId } from "@/lib/watch-party/room-summary-server";
+import { isValidWatchPartyRoomId, normalizeWatchPartyStatus } from "@/lib/watch-party/room-summary-server";
 import { triggerWatchPartyRoomUpdated, triggerWatchingDashboardUpdated } from "@/lib/pusher/server";
 
 async function requireUser() {
@@ -41,7 +41,7 @@ export async function POST(
   if (room.hostUserId !== authResult.user.id) {
     return NextResponse.json({ error: "Only the host can end the party" }, { status: 403 });
   }
-  if (room.status !== "OPEN") {
+  if (normalizeWatchPartyStatus(room.status) !== "OPEN") {
     return NextResponse.json({ success: true });
   }
 

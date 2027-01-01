@@ -58,12 +58,13 @@ export async function DELETE(
 
   const rows = await db.watchPartyMarker.findMany({
     where: { roomId },
-    orderBy: { timestampSec: "asc" },
+    orderBy: { createdAt: "desc" },
     take: MARKER_LIMIT,
     include: {
       user: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
     },
   });
+  rows.sort((a, b) => a.timestampSec - b.timestampSec);
 
   return NextResponse.json({
     markers: rows.map((row) => mapWatchPartyMarker(row)),

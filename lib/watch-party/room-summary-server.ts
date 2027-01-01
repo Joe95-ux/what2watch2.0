@@ -113,8 +113,10 @@ export async function getWatchPartyRoomSummaryForUser(
 
   if (!room) return null;
 
-  // Host should always have a row after ensure; heal legacy rooms on read.
-  if (room.hostUserId === userId) {
+  const status = normalizeWatchPartyStatus(room.status);
+
+  // Host should always have a row after ensure; heal legacy open rooms on read.
+  if (room.hostUserId === userId && status === "OPEN") {
     const hostRow = await db.watchPartyParticipant.findUnique({
       where: { roomId_userId: { roomId: room.id, userId } },
       select: { leftAt: true },
@@ -124,7 +126,6 @@ export async function getWatchPartyRoomSummaryForUser(
     }
   }
 
-  const status = normalizeWatchPartyStatus(room.status);
   const activeRows = await listActiveWatchPartyParticipants(room.id);
   const activeCount = activeRows.length;
 
@@ -135,8 +136,9 @@ export async function getWatchPartyRoomSummaryForUser(
   const isParticipant = Boolean(
     myParticipation && isActiveWatchPartyParticipant(myParticipation.leftAt)
   );
+  const canSeePartyDetails = isParticipant || room.hostUserId === userId;
 
-  const participants = isParticipant
+  const participants = canSeePartyDetails
     ? activeRows.slice(0, 24).map((p) => ({
         userId: p.userId,
         name: p.user.displayName || p.user.username || "Unknown",
@@ -163,11 +165,11 @@ export async function getWatchPartyRoomSummaryForUser(
     seasonNumber: room.seasonNumber,
     episodeNumber: room.episodeNumber,
     feedRoomKey,
-    participantCount: activeCount,
+    participantCount: canSeePartyDetails ? activeCount : 0,
     isHost: room.hostUserId === userId,
     isParticipant,
     participants,
     status,
-    hostControls: hostControlsFromRoom(room),
+    hostControls: canSeePartyDetails ? hostControlsFromRoom(room) : null,
   };
 }

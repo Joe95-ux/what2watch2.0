@@ -5,7 +5,7 @@ import { moderateContent } from "@/lib/moderation";
 import { mapWatchPartyMarker } from "@/lib/watch-party/map-marker";
 import { resolveWatchPartyTimelineTimestampSec } from "@/lib/watch-party/resolve-timeline-timestamp";
 import { triggerWatchPartyMarkersUpdated } from "@/lib/pusher/server";
-import { findActiveWatchPartyParticipant, isValidWatchPartyRoomId } from "@/lib/watch-party/room-summary-server";
+import { findActiveWatchPartyParticipant, isValidWatchPartyRoomId, normalizeWatchPartyStatus } from "@/lib/watch-party/room-summary-server";
 import { isActiveWatchPartyParticipant } from "@/lib/watch-party/participant-active";
 
 const MARKER_LIMIT = 24;
@@ -38,7 +38,7 @@ async function requirePartyMarkerRead(roomId: string, userId: string) {
   if (!row) {
     return { ok: false as const, response: NextResponse.json({ error: "Join the party to view markers" }, { status: 403 }) };
   }
-  if (room.status === "OPEN" && !isActiveWatchPartyParticipant(row.leftAt)) {
+  if (normalizeWatchPartyStatus(room.status) === "OPEN" && !isActiveWatchPartyParticipant(row.leftAt)) {
     return { ok: false as const, response: NextResponse.json({ error: "Rejoin the party to view markers" }, { status: 403 }) };
   }
   return { ok: true as const, room };
@@ -61,7 +61,7 @@ export async function GET(
 
   const rows = await db.watchPartyMarker.findMany({
     where: { roomId },
-    orderBy: { timestampSec: "asc" },
+    orderBy: { createdAt: "desc" },
     take: MARKER_LIMIT,
     include: {
       user: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
@@ -69,7 +69,9 @@ export async function GET(
   });
 
   return NextResponse.json({
-    markers: rows.map((row) => mapWatchPartyMarker(row)),
+    markers: rows
+      .sort((a, b) => a.timestampSec - b.timestampSec)
+      .map((row) => mapWatchPartyMarker(row)),
   });
 }
 
@@ -92,7 +94,7 @@ export async function POST(
   if (!room) {
     return NextResponse.json({ error: "Party not found" }, { status: 404 });
   }
-  if (room.status !== "OPEN") {
+  if (normalizeWatchPartyStatus(room.status) !== "OPEN") {
     return NextResponse.json({ error: "Party has ended" }, { status: 410 });
   }
   if (room.hostUserId !== authResult.user.id) {
@@ -160,12 +162,13 @@ export async function POST(
 
   const rows = await db.watchPartyMarker.findMany({
     where: { roomId },
-    orderBy: { timestampSec: "asc" },
+    orderBy: { createdAt: "desc" },
     take: MARKER_LIMIT,
     include: {
       user: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
     },
   });
+  rows.sort((a, b) => a.timestampSec - b.timestampSec);
 
   return NextResponse.json({
     marker,
